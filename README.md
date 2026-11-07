@@ -22,6 +22,7 @@ This library is designed for numerical integration of these terms, supporting mu
 - **JAX** (Optional, for JAX CPU FFI functionality)
 
 ### Installation
+If one intends to use this within a C++ environment, the strong use of templates means it can be rendered mostly as a header-only library. For Python-builds, the process requires a bit more work: <br>
 Run the build script to compile the C++ core and construct the local Python package:
 ```bash
 chmod +x build.sh
