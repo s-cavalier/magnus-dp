@@ -10,3 +10,4 @@ build
 magnus
 
 compile_commands.json
+CMakeUserPresets.json

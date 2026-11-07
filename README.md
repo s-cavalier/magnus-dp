@@ -29,6 +29,47 @@ chmod +x build.sh
 ```
 This builds the package and generates typing stubs inside the `magnus` directory.
 
+### Selecting compiled dispatch combinations
+
+The expensive C++ translation unit instantiates the product of the selected
+numeric types, matrix backends, integrators, Gauss-Legendre backends, kernel
+operations, and VJP modes. CMake presets provide useful starting points:
+
+```bash
+# Smallest preset: f64 + Fixed2 + Boole + serial + "one", without VJP/JAX
+cmake --preset dev-minimal
+cmake --build --preset dev-minimal
+
+# A broader development build
+cmake --preset dev
+cmake --build --preset dev
+
+# The original/default feature set
+cmake --preset full
+cmake --build --preset full
+```
+
+The selections can also be supplied directly when configuring:
+
+```bash
+cmake -S . -B build/custom -G Ninja \
+    -DMAGNUS_NUMERIC_TYPES="f64;c64" \
+    -DMAGNUS_FIXED_DIMS="2;3" \
+    -DMAGNUS_MATRIX_BACKENDS="Fixed2;Blas" \
+    -DMAGNUS_INTEGRATORS="Boole;Simpson" \
+    -DMAGNUS_GL_BACKENDS="serial" \
+    -DMAGNUS_KERNEL_OPS="one;sum" \
+    -DMAGNUS_ENABLE_VJP=OFF \
+    -DMAGNUS_ENABLE_JAX_FFI=OFF
+```
+
+`MAGNUS_MATRIX_BACKENDS=Fixed` expands to every dimension selected by
+`MAGNUS_FIXED_DIMS`; explicit names such as `Fixed2` select only that fixed
+backend. Disabled choices are omitted from the Python dispatch metadata and
+generated typing literals. Requesting a known but disabled operation reports
+that it was not compiled into the build. Personal or machine-specific preset
+overrides can go in the ignored `CMakeUserPresets.json` file.
+
 ---
 
 ## Python / NumPy API Reference

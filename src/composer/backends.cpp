@@ -72,17 +72,26 @@ std::unique_ptr<Magnus::KernelPlan> Magnus::make_plan(
     Dispatch::KernelOp op
 ) {
     const size_t kernel_idx = static_cast<size_t>(op);
+    if (!Dispatch::kernel_enabled(op)) {
+        throw std::invalid_argument("kernel operation was not compiled into this build");
+    }
 
     return dispatch_plan(p, num_idx, mat_idx, int_idx, [&]<Integrator Int>() -> std::unique_ptr<KernelPlan> {
         return GLBackends::dispatch(gl_idx, p, [&]<Dispatchable GLSpec>() -> std::unique_ptr<KernelPlan> {
             using GLIntegrator = typename GLSpec::type;
 
+#if MAGNUS_ENABLE_VJP
             if (vjp_record) {
                 if (kernel_idx >= kernels<Int, GLIntegrator, true>.size()) throw std::invalid_argument("invalid kernel operation");
                 return std::make_unique<TypedKernelPlan<Int>>(
                     std::move(p), kernels<Int, GLIntegrator, true>[kernel_idx]
                 );
             }
+#else
+            if (vjp_record) {
+                throw std::invalid_argument("VJP support was not compiled into this build");
+            }
+#endif
 
             if (kernel_idx >= kernels<Int, GLIntegrator, false>.size()) throw std::invalid_argument("invalid kernel operation");
             return std::make_unique<TypedKernelPlan<Int>>(
@@ -100,7 +109,11 @@ std::unique_ptr<Magnus::KernelPlan> Magnus::make_vjp_plan(
     size_t gl_idx,
     Dispatch::KernelOp op
 ) {
+#if MAGNUS_ENABLE_VJP
     const size_t kernel_idx = static_cast<size_t>(op);
+    if (!Dispatch::kernel_enabled(op)) {
+        throw std::invalid_argument("kernel operation was not compiled into this build");
+    }
 
     return dispatch_plan(p, num_idx, mat_idx, int_idx, [&]<Integrator Int>() -> std::unique_ptr<KernelPlan> {
         return GLBackends::dispatch(gl_idx, p, [&]<Dispatchable GLSpec>() -> std::unique_ptr<KernelPlan> {
@@ -113,4 +126,13 @@ std::unique_ptr<Magnus::KernelPlan> Magnus::make_vjp_plan(
             );
         });
     });
+#else
+    (void)p;
+    (void)num_idx;
+    (void)mat_idx;
+    (void)int_idx;
+    (void)gl_idx;
+    (void)op;
+    throw std::invalid_argument("VJP support was not compiled into this build");
+#endif
 }

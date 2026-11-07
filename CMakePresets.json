@@ -1,0 +1,78 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "full",
+      "displayName": "Full release build",
+      "inherits": "base",
+      "cacheVariables": {
+        "MAGNUS_FIXED_DIMS": "2;3;4",
+        "MAGNUS_NUMERIC_TYPES": "f32;f64;c32;c64",
+        "MAGNUS_MATRIX_BACKENDS": "Fixed;Manual;Blas;SpaceCurve",
+        "MAGNUS_INTEGRATORS": "Boole;Simpson;Trapezoid;Riemann",
+        "MAGNUS_GL_BACKENDS": "threadpool;openmp;serial",
+        "MAGNUS_KERNEL_OPS": "one;many;sum",
+        "MAGNUS_ENABLE_VJP": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Reduced development build",
+      "inherits": "base",
+      "cacheVariables": {
+        "MAGNUS_FIXED_DIMS": "2;3;4",
+        "MAGNUS_NUMERIC_TYPES": "f64;c64",
+        "MAGNUS_MATRIX_BACKENDS": "Fixed;Manual;Blas;SpaceCurve",
+        "MAGNUS_INTEGRATORS": "Boole;Simpson",
+        "MAGNUS_GL_BACKENDS": "threadpool;serial",
+        "MAGNUS_KERNEL_OPS": "one;many;sum",
+        "MAGNUS_ENABLE_VJP": "ON"
+      }
+    },
+    {
+      "name": "dev-minimal",
+      "displayName": "Minimal one-operation development build",
+      "inherits": "base",
+      "cacheVariables": {
+        "MAGNUS_FIXED_DIMS": "2",
+        "MAGNUS_NUMERIC_TYPES": "f64",
+        "MAGNUS_MATRIX_BACKENDS": "Fixed2",
+        "MAGNUS_INTEGRATORS": "Boole",
+        "MAGNUS_GL_BACKENDS": "threadpool;serial",
+        "MAGNUS_KERNEL_OPS": "many",
+        "MAGNUS_ENABLE_VJP": "OFF",
+        "MAGNUS_ENABLE_JAX_FFI": "OFF",
+        "MAGNUS_ENABLE_OPENMP": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "full",
+      "configurePreset": "full"
+    },
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "dev-minimal",
+      "configurePreset": "dev-minimal"
+    }
+  ]
+}

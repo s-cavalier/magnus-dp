@@ -1,8 +1,10 @@
 #ifndef __DISPATCH_HPP__
 #define __DISPATCH_HPP__
+#include "magnus_build_config.hpp"
 #include "grad.hpp"
 #include "graddata.hpp"
 #include "magnus.hpp"
+#include <array>
 #include <memory_resource>
 #include <optional>
 #include <string_view>
@@ -252,12 +254,7 @@ namespace Magnus {
         static bool valid( [[maybe_unused]] const ParamsBase& ) { return true; }
     };
 
-    using NumBackends = type_list<
-        NumBackend<f32>,
-        NumBackend<f64>,
-        NumBackend<c32>,
-        NumBackend<c64>
-    >;
+    using NumBackends = type_list<MAGNUS_NUMERIC_BACKEND_TYPES>;
 
     // similarly, for VJP data recorders
 
@@ -286,18 +283,47 @@ namespace Dispatch {
         ONE, MANY, SUM
     };
 
-    inline constexpr std::array<std::string_view, 3> kernel_op_names{
+    inline constexpr auto kernel_op_names = std::to_array<std::string_view>({
+#if MAGNUS_KERNEL_ENABLE_ONE
         "one",
+#endif
+#if MAGNUS_KERNEL_ENABLE_MANY
         "many",
+#endif
+#if MAGNUS_KERNEL_ENABLE_SUM
         "sum"
-    };
+#endif
+    });
 
     constexpr KernelOp op_from_str( std::string_view str ) {
+#if MAGNUS_KERNEL_ENABLE_ONE
         if ( str == "one" || str == "ONE" ) return KernelOp::ONE;
+#endif
+#if MAGNUS_KERNEL_ENABLE_MANY
         if ( str == "many" || str == "MANY" ) return KernelOp::MANY;
+#endif
+#if MAGNUS_KERNEL_ENABLE_SUM
         if ( str == "sum" || str == "SUM" ) return KernelOp::SUM;
+#endif
 
-        throw std::invalid_argument( "could not deduce kernel op from str in Magnus::Dispatch::op_from_str(std::string_view)" );
+        if (str == "one" || str == "ONE" ||
+            str == "many" || str == "MANY" ||
+            str == "sum" || str == "SUM") {
+            throw std::invalid_argument("kernel operation was not compiled into this build");
+        }
+
+        throw std::invalid_argument(
+            "could not deduce kernel op from str in Magnus::Dispatch::op_from_str(std::string_view)"
+        );
+    }
+
+    constexpr bool kernel_enabled(KernelOp op) {
+        switch (op) {
+            case KernelOp::ONE: return MAGNUS_KERNEL_ENABLE_ONE;
+            case KernelOp::MANY: return MAGNUS_KERNEL_ENABLE_MANY;
+            case KernelOp::SUM: return MAGNUS_KERNEL_ENABLE_SUM;
+        }
+        return false;
     }
 
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
@@ -368,9 +394,21 @@ namespace Dispatch {
 
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
     inline constexpr std::array<kernel_dispatch_t<typename Int::numeric_t>, 3> kernels{
+#if MAGNUS_KERNEL_ENABLE_ONE
         &Dispatch::one<Int, GLIntegrator, RecordVJP>,
+#else
+        nullptr,
+#endif
+#if MAGNUS_KERNEL_ENABLE_MANY
         &Dispatch::many<Int, GLIntegrator, RecordVJP>,
+#else
+        nullptr,
+#endif
+#if MAGNUS_KERNEL_ENABLE_SUM
         &Dispatch::sum<Int, GLIntegrator, RecordVJP>
+#else
+        nullptr
+#endif
     };
 
 namespace Dispatch {
@@ -438,9 +476,21 @@ namespace Dispatch {
 
     template <Integrator Int, class GLIntegrator = GL_forloop>
     inline constexpr std::array<vjp_kernel_dispatch_t<typename Int::numeric_t>, 3> vjp_kernels{
+#if MAGNUS_ENABLE_VJP && MAGNUS_KERNEL_ENABLE_ONE
         &Dispatch::one_vjp<Int, GLIntegrator>,
+#else
+        nullptr,
+#endif
+#if MAGNUS_ENABLE_VJP && MAGNUS_KERNEL_ENABLE_MANY
         &Dispatch::many_vjp<Int, GLIntegrator>,
+#else
+        nullptr,
+#endif
+#if MAGNUS_ENABLE_VJP && MAGNUS_KERNEL_ENABLE_SUM
         &Dispatch::sum_vjp<Int, GLIntegrator>
+#else
+        nullptr
+#endif
     };
 
     struct KernelPlan {

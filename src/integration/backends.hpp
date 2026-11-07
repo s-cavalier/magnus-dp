@@ -50,12 +50,7 @@ namespace Magnus {
         static bool use( [[maybe_unused]] const ParamsBase& ) { return true; }
     };
 
-    using IntegratorBackends = type_list<
-        BooleBackend,
-        SimpsonBackend,
-        TrapezoidBackend,
-        DefaultIntBackend
-    >;
+    using IntegratorBackends = type_list<MAGNUS_INTEGRATOR_BACKEND_TYPES>;
 
 }
 

@@ -53,11 +53,7 @@ namespace Magnus {
         }
     };
 
-    using GLBackends = type_list<
-        GLThreadPoolBackend,
-        GLOpenMPBackend,
-        GLForLoopBackend
-    >;
+    using GLBackends = type_list<MAGNUS_GL_BACKEND_TYPES>;
 
 }
 
