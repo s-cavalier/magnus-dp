@@ -2,10 +2,9 @@
 #define __MAGNUS_HPP__
 #include "linalg/matrix.hpp"
 #include "integration/integrate.hpp"
-#include "util/gausslegendre.hpp"
-#include "util/extra.hpp"
+#include "gausslegendre.hpp"
+#include "memory.hpp"
 #include "graddata.hpp"
-#include "mem/memorybuffer.hpp"
 
 namespace Magnus {
 
@@ -49,11 +48,15 @@ namespace Magnus {
             mat_dim,
             1
         );
-        MemoryBuffer buf(local_buffer_bytes);
+        MemoryBuffer<NumT, AllocatorT> buf(local_buffer_bytes, alloc);
         auto local_buffer_alloc = buf.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
 
-        std::vector<FwdWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = FwdWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(mat_dim, sample_len, 1, out.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, 1, local_buffer_alloc.allocate(mat_size), alloc );
 
@@ -132,11 +135,15 @@ namespace Magnus {
             mat_dim,
             n
         );
-        MemoryBuffer buf(local_buffer_bytes);
+        MemoryBuffer<NumT, AllocatorT> buf(local_buffer_bytes, alloc);
         auto local_buffer_alloc = buf.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
 
-        std::vector<FwdWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = FwdWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(mat_dim, sample_len, n, out.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, n, local_buffer_alloc.allocate(mat_size * n), alloc );
 
@@ -216,11 +223,15 @@ namespace Magnus {
             mat_dim,
             1
         );
-        MemoryBuffer buf(local_buffer_bytes);
+        MemoryBuffer<NumT, AllocatorT> buf(local_buffer_bytes, alloc);
         auto local_buffer_alloc = buf.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
 
-        std::vector<FwdWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = FwdWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(mat_dim, sample_len, 1, out.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, 1, local_buffer_alloc.allocate(mat_size), alloc );
 

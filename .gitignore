@@ -7,7 +7,7 @@ build
 **/__pycache__
 **/*.so
 
-magnus
+/magnus/
 
 compile_commands.json
 CMakeUserPresets.json

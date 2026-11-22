@@ -1,8 +1,7 @@
 #ifndef __GAUSS_LEGENDRE_BACKENDS_HPP__
 #define __GAUSS_LEGENDRE_BACKENDS_HPP__
 
-#include "composer/dispatch.hpp"
-#include "extra.hpp"
+#include "dispatch.hpp"
 #include "gausslegendre.hpp"
 
 namespace Magnus {

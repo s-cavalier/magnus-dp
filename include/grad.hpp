@@ -3,8 +3,8 @@
 #include "graddata.hpp"
 #include "magnus.hpp"
 #include "integration/integrate.hpp"
-#include "util/extra.hpp"
-#include "util/gausslegendre.hpp"
+#include "memory.hpp"
+#include "gausslegendre.hpp"
 #include <optional>
 
 namespace Magnus::VJP {
@@ -32,8 +32,13 @@ namespace Magnus::VJP {
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
         size_t worker_count = GLIntegrator::lane_count(view.order());
-        std::vector<FwdPathWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = FwdPathWorkspace<Int>;
+        using AllocatorT = typename Int::allocator_t;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         for (size_t i = 0; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, alloc);
 
         GLIntegrator::invoke(view.order(), [&](size_t q, int ln) noexcept {
@@ -115,10 +120,17 @@ namespace Magnus::VJP {
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
         size_t worker_count = GLIntegrator::lane_count(view.order());
-        MemoryBuffer buffer(vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples));
+        MemoryBuffer<NumT, AllocatorT> buffer(
+            vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
+            alloc
+        );
         auto buffer_alloc = buffer.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
-        std::vector<VJPWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = VJPWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(dim, samples, dA.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) {
             NumT* local_dA = buffer_alloc.allocate(span_size);
@@ -214,10 +226,17 @@ namespace Magnus::VJP {
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
         size_t worker_count = GLIntegrator::lane_count(view.order());
-        MemoryBuffer buffer(vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples));
+        MemoryBuffer<NumT, AllocatorT> buffer(
+            vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
+            alloc
+        );
         auto buffer_alloc = buffer.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
-        std::vector<VJPWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = VJPWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(dim, samples, dA.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) {
             NumT* local_dA = buffer_alloc.allocate(span_size);
@@ -327,10 +346,17 @@ namespace Magnus::VJP {
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
         size_t worker_count = GLIntegrator::lane_count(view.order());
-        MemoryBuffer buffer(vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples));
+        MemoryBuffer<NumT, AllocatorT> buffer(
+            vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
+            alloc
+        );
         auto buffer_alloc = buffer.template get_allocator<NumT, CACHE_LINE_ALIGNMENT>();
-        std::vector<VJPWorkspace<Int>> workspaces;
-        workspaces.reserve(worker_count);
+        using WorkspaceT = VJPWorkspace<Int>;
+        using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
+        AllocatedArray<WorkspaceT, WorkspaceAllocatorT> workspaces(
+            worker_count,
+            WorkspaceAllocatorT(alloc)
+        );
         workspaces.emplace_back(dim, samples, dA.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) {
             NumT* local_dA = buffer_alloc.allocate(span_size);

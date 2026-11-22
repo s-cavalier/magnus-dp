@@ -142,7 +142,7 @@ message(STATUS "Magnus VJP support: ${MAGNUS_ENABLE_VJP}")
 set(MAGNUS_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${MAGNUS_GENERATED_INCLUDE_DIR}")
 configure_file(
-    src/composer/build_config.hpp.in
+    src/pyapi/build_config.hpp.in
     "${MAGNUS_GENERATED_INCLUDE_DIR}/magnus_build_config.hpp"
 )
 
@@ -173,7 +173,7 @@ add_subdirectory(
 
 add_custom_target(magnus_package_stage
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/api/magnus"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/pyapi/magnus"
         "${MAGNUS_PACKAGE_DIR}"
     COMMENT "Staging magnus Python package"
 )
@@ -182,33 +182,42 @@ add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gl-nodes.cpp
 
     COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/util/gen_nodes.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gen_nodes.py
         ${MAGNUS_GL_MAX_ORDER}
         ${CMAKE_CURRENT_BINARY_DIR}/gl-nodes.cpp
 
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/util/gen_nodes.py
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/gen_nodes.py
     VERBATIM
 )
 
 add_library(magnus_core STATIC
-    src/util/gausslegendre.cpp
-    src/composer/backends.cpp
+    src/gausslegendre.cpp
+    src/pyapi/backends.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gl-nodes.cpp
 )
 
 target_sources(magnus_core PRIVATE
-    src/linalg/backends.hpp
-    src/linalg/blas.hpp
-    src/linalg/fixed.hpp
-    src/linalg/manual.hpp
-    src/linalg/matrix.hpp
-    src/linalg/spacecurve.hpp
-    src/integration/backends.hpp
-    src/integration/boole.hpp
-    src/integration/default.hpp
-    src/integration/integrate.hpp
-    src/integration/simpson.hpp
-    src/integration/trapezoid.hpp
+    include/gausslegendre.hpp
+    include/gausslegendre_backends.hpp
+    include/grad.hpp
+    include/graddata.hpp
+    include/magnus.hpp
+    include/memory.hpp
+    include/linalg/backends.hpp
+    include/linalg/blas.hpp
+    include/linalg/fixed.hpp
+    include/linalg/generic.hpp
+    include/linalg/manual.hpp
+    include/linalg/matrix.hpp
+    include/linalg/spacecurve.hpp
+    include/integration/backends.hpp
+    include/integration/boole.hpp
+    include/integration/default.hpp
+    include/integration/integrate.hpp
+    include/integration/simpson.hpp
+    include/integration/trapezoid.hpp
+    src/pyapi/backends.hpp
+    src/pyapi/dispatch.hpp
 )
 
 set_source_files_properties(
@@ -225,9 +234,12 @@ target_compile_options(magnus_core PUBLIC
     -fno-signed-zeros
 )
 
-target_include_directories(magnus_core PUBLIC
-    src
-    "${MAGNUS_GENERATED_INCLUDE_DIR}"
+target_include_directories(magnus_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/pyapi"
+        "${MAGNUS_GENERATED_INCLUDE_DIR}"
 )
 target_link_libraries(magnus_core PUBLIC BLAS::BLAS TBB::tbb poet::poet)
 target_link_libraries(magnus_core PUBLIC atomic)
@@ -239,10 +251,13 @@ endif()
 set_target_properties(magnus_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_executable(magnus_typing_gen
-    src/api/typing_gen.cpp
+    src/pyapi/typing_gen.cpp
 )
 
-target_include_directories(magnus_typing_gen PRIVATE src)
+target_include_directories(magnus_typing_gen PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pyapi"
+    "${MAGNUS_GENERATED_INCLUDE_DIR}"
+)
 target_link_libraries(magnus_typing_gen PRIVATE magnus_core)
 target_compile_features(magnus_typing_gen PRIVATE cxx_std_23)
 target_compile_options(magnus_typing_gen PRIVATE
@@ -277,7 +292,12 @@ set(PYBIND11_FINDPYTHON ON CACHE BOOL "Use CMake FindPython for pybind11" FORCE)
 add_subdirectory("${MAGNUS_PYBIND11_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/extern/pybind11" EXCLUDE_FROM_ALL)
 
 pybind11_add_module(magnus_python
-    src/api/pybind.cpp
+    src/pyapi/pybind.cpp
+)
+
+target_include_directories(magnus_python PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pyapi"
+    "${MAGNUS_GENERATED_INCLUDE_DIR}"
 )
 
 if(MAGNUS_ENABLE_JAX_FFI)
@@ -307,7 +327,7 @@ if(MAGNUS_ENABLE_JAX_FFI)
         )
     endif()
 
-    target_sources(magnus_python PRIVATE src/api/jax_ffi.cpp)
+    target_sources(magnus_python PRIVATE src/pyapi/jax_ffi.cpp)
     target_include_directories(magnus_python PRIVATE "${MAGNUS_JAX_INCLUDE_DIR}")
     target_compile_definitions(magnus_python PRIVATE MAGNUS_ENABLE_JAX_FFI=1)
 endif()

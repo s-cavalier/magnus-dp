@@ -1,5 +1,5 @@
-#include "composer/backends.hpp"
-#include "util/gausslegendre.hpp"
+#include "backends.hpp"
+#include "gausslegendre.hpp"
 
 #include <concepts>
 #include <limits>

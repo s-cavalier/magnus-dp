@@ -2,7 +2,7 @@
 #define __GRAD_DATA_HPP__
 #include "linalg/matrix.hpp"
 #include "integration/integrate.hpp"
-#include "util/extra.hpp"
+#include "memory.hpp"
 
 namespace Magnus::VJP {
 

@@ -1,6 +1,6 @@
 #ifndef __MAT_BACKENDS_HPP__
 #define __MAT_BACKENDS_HPP__
-#include "composer/dispatch.hpp"
+#include "dispatch.hpp"
 #include "fixed.hpp"
 #include "manual.hpp"
 #include "blas.hpp"

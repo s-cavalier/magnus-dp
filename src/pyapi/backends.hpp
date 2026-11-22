@@ -3,7 +3,7 @@
 #include "dispatch.hpp"
 #include "integration/backends.hpp"
 #include "linalg/backends.hpp"
-#include "util/gausslegendre_backends.hpp"
+#include "gausslegendre_backends.hpp"
 
 #include <algorithm>
 #include <array>

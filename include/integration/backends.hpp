@@ -1,7 +1,7 @@
 #ifndef __INTEGRATE_BACKENDS_HPP__
 #define __INTEGRATE_BACKENDS_HPP__
 #include "integrate.hpp"
-#include "composer/dispatch.hpp"
+#include "dispatch.hpp"
 
 #include "default.hpp"
 #include "trapezoid.hpp"

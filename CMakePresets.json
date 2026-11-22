@@ -59,6 +59,22 @@
         "MAGNUS_ENABLE_JAX_FFI": "OFF",
         "MAGNUS_ENABLE_OPENMP": "OFF"
       }
+    },
+    {
+      "name": "py-minimal",
+      "displayName": "Minimal Python and JAX API build",
+      "inherits": "base",
+      "cacheVariables": {
+        "MAGNUS_FIXED_DIMS": "2",
+        "MAGNUS_NUMERIC_TYPES": "f64;c64",
+        "MAGNUS_MATRIX_BACKENDS": "Fixed2;SpaceCurve",
+        "MAGNUS_INTEGRATORS": "Boole",
+        "MAGNUS_GL_BACKENDS": "serial",
+        "MAGNUS_KERNEL_OPS": "one;many;sum",
+        "MAGNUS_ENABLE_VJP": "ON",
+        "MAGNUS_ENABLE_JAX_FFI": "ON",
+        "MAGNUS_ENABLE_OPENMP": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -73,6 +89,10 @@
     {
       "name": "dev-minimal",
       "configurePreset": "dev-minimal"
+    },
+    {
+      "name": "py-minimal",
+      "configurePreset": "py-minimal"
     }
   ]
 }
