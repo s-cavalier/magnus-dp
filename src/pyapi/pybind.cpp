@@ -143,110 +143,108 @@ py::array vjp_array(py::dtype dtype, size_t n, size_t samples, size_t dim) {
     );
 }
 
-template <Numeric NumT>
-py::object run_typed(
-    size_t n,
-    py::array data,
-    double t0,
-    double tf,
-    std::string_view op,
-    std::string_view matrix_backend,
-    std::string_view integrator,
-    std::string_view gl_backend,
+struct TypedInputShape {
+    size_t samples;
+    size_t dim;
+};
+
+struct MatrixLayout {
+    template <class Shape>
+    static TypedInputShape input(size_t n, const Shape& shape) {
+        auto result = matrix_input_shape(n, shape);
+        return {result.samples, result.dim};
+    }
+
+    static std::vector<size_t> forward_shape(Dispatch::KernelOp op, size_t n, size_t dim) {
+        return matrix_output_shape(op, n, dim);
+    }
+
+    static std::vector<size_t> vjp_output_shape(size_t samples, size_t dim) {
+        return {samples, dim, dim};
+    }
+
+    template <class Shape>
+    static void validate_cotangent(Dispatch::KernelOp op, size_t n, size_t dim, const Shape& shape) {
+        validate_matrix_output_shape(op, n, dim, shape);
+    }
+
+    static size_t backend(std::string_view name) { return MatrixBackends::resolve(name); }
+
+    template <Numeric NumT, class ParamsT, class Factory>
+    static void run(ParamsT params, Dispatch::KernelOp, Factory&& factory) {
+        run_raw<NumT>(std::move(params), std::forward<Factory>(factory));
+    }
+};
+
+struct SpaceCurveLayout {
+    template <class Shape>
+    static TypedInputShape input(size_t n, const Shape& shape) {
+        auto result = spacecurve_input_shape(n, shape);
+        return {result.samples, 2};
+    }
+
+    static std::vector<size_t> forward_shape(Dispatch::KernelOp op, size_t n, size_t) {
+        return spacecurve_output_shape(op, n);
+    }
+
+    static std::vector<size_t> vjp_output_shape(size_t samples, size_t) {
+        return {samples, 3};
+    }
+
+    template <class Shape>
+    static void validate_cotangent(Dispatch::KernelOp op, size_t n, size_t, const Shape& shape) {
+        validate_spacecurve_output_shape(op, n, shape);
+    }
+
+    static size_t backend(std::string_view) { return MatrixBackends::resolve("SpaceCurve"); }
+
+    template <Numeric NumT, class ParamsT, class Factory>
+    static void run(ParamsT params, Dispatch::KernelOp op, Factory&& factory) {
+        run_spacecurve_raw<NumT>(std::move(params), op, std::forward<Factory>(factory));
+    }
+};
+
+template <Numeric NumT, class Layout>
+py::object run_forward_typed(
+    size_t n, py::array data, double t0, double tf,
+    std::string_view op, std::string_view matrix_backend,
+    std::string_view integrator, std::string_view gl_backend,
     bool record_vjp
 ) {
     CArrayCoercible<NumT> typed = CArrayCoercible<NumT>::ensure(data);
     if (!typed) throw py::type_error("could not convert data to the selected numeric dtype");
 
     py::buffer_info in_info = typed.request();
-    MatrixInputShape input_shape = matrix_input_shape(n, in_info.shape);
+    TypedInputShape input = Layout::input(n, in_info.shape);
+    const auto kernel_op = Dispatch::op_from_str(op);
 
-    CArray<NumT> out(py_shape(matrix_output_shape(op, n, input_shape.dim)));
-    py::buffer_info out_info = out.request();
-    NumT* in = static_cast<NumT*>(in_info.ptr);
-    NumT* out_data = static_cast<NumT*>(out_info.ptr);
-    py::array vjp = record_vjp ? vjp_array(data.dtype(), n, input_shape.samples, input_shape.dim) : py::array();
-    NumT* vjp_data = record_vjp ? static_cast<NumT*>(vjp.request().ptr) : nullptr;
+    CArray<NumT> out(py_shape(Layout::forward_shape(kernel_op, n, input.dim)));
+    py::array vjp = record_vjp ? vjp_array(data.dtype(), n, input.samples, input.dim) : py::array();
+    NumT* carry = record_vjp ? static_cast<NumT*>(vjp.request().ptr) : nullptr;
+
+    Params params{
+        DefaultData<NumT>{static_cast<NumT*>(in_info.ptr), static_cast<NumT*>(out.request().ptr), carry},
+        n, input.dim, input.samples, t0, tf
+    };
+    ForwardPlanFactory factory{
+        Layout::backend(matrix_backend), IntegratorBackends::resolve(integrator),
+        GLBackends::resolve(gl_backend), record_vjp, kernel_op
+    };
 
     {
         py::gil_scoped_release release;
-        run_raw_impl(
-            n,
-            in,
-            out_data,
-            vjp_data,
-            input_shape.samples,
-            input_shape.dim,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            MatrixBackends::resolve(matrix_backend),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend),
-            record_vjp
-        );
+        Layout::template run<NumT>(std::move(params), kernel_op, factory);
     }
 
     if (record_vjp) return py::make_tuple(out, vjp);
     return out;
 }
 
-template <Numeric NumT>
-py::object run_spacecurve_typed(
-    size_t n,
-    py::array data,
-    double t0,
-    double tf,
-    std::string_view op,
-    std::string_view integrator,
-    std::string_view gl_backend,
-    bool record_vjp
-) {
-    CArrayCoercible<NumT> typed = CArrayCoercible<NumT>::ensure(data);
-    if (!typed) throw py::type_error("could not convert data to the selected numeric dtype");
-
-    py::buffer_info in_info = typed.request();
-    SpaceCurveInputShape input_shape = spacecurve_input_shape(n, in_info.shape);
-    NumT* in = static_cast<NumT*>(in_info.ptr);
-
-    CArray<NumT> out(py_shape(spacecurve_output_shape(op, n)));
-    py::buffer_info out_info = out.request();
-    NumT* out_data = static_cast<NumT*>(out_info.ptr);
-    py::array vjp = record_vjp ? vjp_array(data.dtype(), n, input_shape.samples, 2) : py::array();
-    NumT* vjp_data = record_vjp ? static_cast<NumT*>(vjp.request().ptr) : nullptr;
-
-    {
-        py::gil_scoped_release release;
-        run_spacecurve_raw_impl(
-            n,
-            in,
-            out_data,
-            vjp_data,
-            input_shape.samples,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend),
-            record_vjp
-        );
-    }
-
-    if (record_vjp) return py::make_tuple(out, vjp);
-    return out;
-}
-
-template <Numeric NumT>
+template <Numeric NumT, class Layout>
 py::array run_vjp_typed(
-    size_t n,
-    py::array data,
-    py::array cotangent,
-    py::object vjp_data,
-    double t0,
-    double tf,
-    std::string_view op,
-    std::string_view matrix_backend,
-    std::string_view integrator,
+    size_t n, py::array data, py::array cotangent, py::object vjp_data,
+    double t0, double tf, std::string_view op,
+    std::string_view matrix_backend, std::string_view integrator,
     std::string_view gl_backend
 ) {
     CArrayCoercible<NumT> typed = CArrayCoercible<NumT>::ensure(data);
@@ -256,8 +254,9 @@ py::array run_vjp_typed(
 
     py::buffer_info in_info = typed.request();
     py::buffer_info cotangent_info = typed_cotangent.request();
-    MatrixInputShape input_shape = matrix_input_shape(n, in_info.shape);
-    validate_matrix_output_shape(op, n, input_shape.dim, cotangent_info.shape);
+    TypedInputShape input = Layout::input(n, in_info.shape);
+    const auto kernel_op = Dispatch::op_from_str(op);
+    Layout::validate_cotangent(kernel_op, n, input.dim, cotangent_info.shape);
 
     std::optional<CArrayCoercible<NumT>> typed_vjp_data;
     NumT* carry = nullptr;
@@ -266,96 +265,35 @@ py::array run_vjp_typed(
         if (!*typed_vjp_data) throw py::type_error("could not convert VJP data to the selected numeric dtype");
 
         py::buffer_info vjp_info = typed_vjp_data->request();
-        validate_vjp_data_shape(n, input_shape.samples, input_shape.dim, vjp_info.shape);
+        validate_vjp_data_shape(n, input.samples, input.dim, vjp_info.shape);
         carry = static_cast<NumT*>(vjp_info.ptr);
     }
 
-    CArray<NumT> out({
-        static_cast<py::ssize_t>(input_shape.samples),
-        static_cast<py::ssize_t>(input_shape.dim),
-        static_cast<py::ssize_t>(input_shape.dim),
-    });
-    py::buffer_info out_info = out.request();
+    CArray<NumT> out(py_shape(Layout::vjp_output_shape(input.samples, input.dim)));
+    VJPParams params{
+        VJPData<NumT>{static_cast<NumT*>(in_info.ptr), static_cast<NumT*>(cotangent_info.ptr), static_cast<NumT*>(out.request().ptr), carry},
+        n, input.dim, input.samples, t0, tf
+    };
+    VJPPlanFactory factory{
+        Layout::backend(matrix_backend), IntegratorBackends::resolve(integrator),
+        GLBackends::resolve(gl_backend), kernel_op
+    };
 
     {
         py::gil_scoped_release release;
-        run_vjp_raw_impl(
-            n,
-            static_cast<NumT*>(in_info.ptr),
-            static_cast<NumT*>(cotangent_info.ptr),
-            static_cast<NumT*>(out_info.ptr),
-            carry,
-            input_shape.samples,
-            input_shape.dim,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            MatrixBackends::resolve(matrix_backend),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend)
-        );
+        Layout::template run<NumT>(std::move(params), kernel_op, factory);
     }
 
     return out;
 }
 
-template <Numeric NumT>
-py::array run_spacecurve_vjp_typed(
-    size_t n,
-    py::array data,
-    py::array cotangent,
-    py::object vjp_data,
-    double t0,
-    double tf,
-    std::string_view op,
-    std::string_view integrator,
-    std::string_view gl_backend
-) {
-    CArrayCoercible<NumT> typed = CArrayCoercible<NumT>::ensure(data);
-    CArrayCoercible<NumT> typed_cotangent = CArrayCoercible<NumT>::ensure(cotangent);
-    if (!typed) throw py::type_error("could not convert data to the selected numeric dtype");
-    if (!typed_cotangent) throw py::type_error("could not convert cotangent to the selected numeric dtype");
-
-    py::buffer_info in_info = typed.request();
-    py::buffer_info cotangent_info = typed_cotangent.request();
-    SpaceCurveInputShape input_shape = spacecurve_input_shape(n, in_info.shape);
-    validate_spacecurve_output_shape(op, n, cotangent_info.shape);
-
-    std::optional<CArrayCoercible<NumT>> typed_vjp_data;
-    NumT* carry = nullptr;
-    if (!vjp_data.is_none()) {
-        typed_vjp_data.emplace(CArrayCoercible<NumT>::ensure(vjp_data));
-        if (!*typed_vjp_data) throw py::type_error("could not convert VJP data to the selected numeric dtype");
-
-        py::buffer_info vjp_info = typed_vjp_data->request();
-        validate_vjp_data_shape(n, input_shape.samples, 2, vjp_info.shape);
-        carry = static_cast<NumT*>(vjp_info.ptr);
-    }
-
-    CArray<NumT> out({
-        static_cast<py::ssize_t>(input_shape.samples),
-        py::ssize_t{3},
-    });
-    py::buffer_info out_info = out.request();
-
-    {
-        py::gil_scoped_release release;
-        run_spacecurve_vjp_raw_impl(
-            n,
-            static_cast<NumT*>(in_info.ptr),
-            static_cast<NumT*>(cotangent_info.ptr),
-            static_cast<NumT*>(out_info.ptr),
-            carry,
-            input_shape.samples,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend)
-        );
-    }
-
-    return out;
+template <class Fn>
+auto dispatch_numeric_dtype(py::dtype dtype, Fn&& fn) {
+    if (dtype.is(py::dtype::of<f32>())) return std::forward<Fn>(fn).template operator()<f32>();
+    if (dtype.is(py::dtype::of<f64>())) return std::forward<Fn>(fn).template operator()<f64>();
+    if (dtype.is(py::dtype::of<c32>())) return std::forward<Fn>(fn).template operator()<c32>();
+    if (dtype.is(py::dtype::of<c64>())) return std::forward<Fn>(fn).template operator()<c64>();
+    throw py::type_error("magnus only supports dtypes float32, float64, complex64, and complex128");
 }
 
 py::object compute(
@@ -369,13 +307,9 @@ py::object compute(
     std::string_view gl_backend,
     bool record_vjp
 ) {
-    py::dtype dtype = data.dtype();
-
-    if (dtype.is(py::dtype::of<f32>())) return run_typed<f32>(n, data, t0, tf, op, matrix_backend, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<f64>())) return run_typed<f64>(n, data, t0, tf, op, matrix_backend, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<c32>())) return run_typed<c32>(n, data, t0, tf, op, matrix_backend, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<c64>())) return run_typed<c64>(n, data, t0, tf, op, matrix_backend, integrator, gl_backend, record_vjp);
-    throw py::type_error("magnus only supports dtypes float32, float64, complex64, and complex128");
+    return dispatch_numeric_dtype(data.dtype(), [&]<Numeric NumT>() {
+        return run_forward_typed<NumT, MatrixLayout>(n, data, t0, tf, op, matrix_backend, integrator, gl_backend, record_vjp);
+    });
 }
 
 py::object compute_sc(
@@ -388,13 +322,9 @@ py::object compute_sc(
     std::string_view gl_backend,
     bool record_vjp
 ) {
-    py::dtype dtype = data.dtype();
-
-    if (dtype.is(py::dtype::of<f32>())) return run_spacecurve_typed<f32>(n, data, t0, tf, op, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<f64>())) return run_spacecurve_typed<f64>(n, data, t0, tf, op, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<c32>())) return run_spacecurve_typed<c32>(n, data, t0, tf, op, integrator, gl_backend, record_vjp);
-    if (dtype.is(py::dtype::of<c64>())) return run_spacecurve_typed<c64>(n, data, t0, tf, op, integrator, gl_backend, record_vjp);
-    throw py::type_error("magnus only supports dtypes float32, float64, complex64, and complex128");
+    return dispatch_numeric_dtype(data.dtype(), [&]<Numeric NumT>() {
+        return run_forward_typed<NumT, SpaceCurveLayout>(n, data, t0, tf, op, "SpaceCurve", integrator, gl_backend, record_vjp);
+    });
 }
 
 py::array compute_vjp(
@@ -409,13 +339,9 @@ py::array compute_vjp(
     std::string_view integrator,
     std::string_view gl_backend
 ) {
-    py::dtype dtype = data.dtype();
-
-    if (dtype.is(py::dtype::of<f32>())) return run_vjp_typed<f32>(n, data, cotangent, vjp_data, t0, tf, op, matrix_backend, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<f64>())) return run_vjp_typed<f64>(n, data, cotangent, vjp_data, t0, tf, op, matrix_backend, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<c32>())) return run_vjp_typed<c32>(n, data, cotangent, vjp_data, t0, tf, op, matrix_backend, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<c64>())) return run_vjp_typed<c64>(n, data, cotangent, vjp_data, t0, tf, op, matrix_backend, integrator, gl_backend);
-    throw py::type_error("magnus only supports dtypes float32, float64, complex64, and complex128");
+    return dispatch_numeric_dtype(data.dtype(), [&]<Numeric NumT>() {
+        return run_vjp_typed<NumT, MatrixLayout>(n, data, cotangent, vjp_data, t0, tf, op, matrix_backend, integrator, gl_backend);
+    });
 }
 
 py::array compute_sc_vjp(
@@ -429,13 +355,9 @@ py::array compute_sc_vjp(
     std::string_view integrator,
     std::string_view gl_backend
 ) {
-    py::dtype dtype = data.dtype();
-
-    if (dtype.is(py::dtype::of<f32>())) return run_spacecurve_vjp_typed<f32>(n, data, cotangent, vjp_data, t0, tf, op, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<f64>())) return run_spacecurve_vjp_typed<f64>(n, data, cotangent, vjp_data, t0, tf, op, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<c32>())) return run_spacecurve_vjp_typed<c32>(n, data, cotangent, vjp_data, t0, tf, op, integrator, gl_backend);
-    if (dtype.is(py::dtype::of<c64>())) return run_spacecurve_vjp_typed<c64>(n, data, cotangent, vjp_data, t0, tf, op, integrator, gl_backend);
-    throw py::type_error("magnus only supports dtypes float32, float64, complex64, and complex128");
+    return dispatch_numeric_dtype(data.dtype(), [&]<Numeric NumT>() {
+        return run_vjp_typed<NumT, SpaceCurveLayout>(n, data, cotangent, vjp_data, t0, tf, op, "SpaceCurve", integrator, gl_backend);
+    });
 }
 
 }

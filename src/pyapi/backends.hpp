@@ -262,510 +262,97 @@ namespace Magnus {
             if (out == nullptr) throw std::invalid_argument("output buffer must not be null");
         }
 
-        template <Numeric NumT, class Factory = std::nullptr_t>
-        void run_raw_impl(
-            size_t n,
-            NumT* in,
-            NumT* out,
-            NumT* vjp_data,
-            size_t samples,
-            size_t dim,
-            double t0,
-            double tf,
-            Dispatch::KernelOp op,
-            size_t mat_idx,
-            size_t int_idx,
-            size_t gl_idx,
-            bool record_vjp,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
-            Factory factory = nullptr
+        struct ForwardPlanFactory {
+            size_t mat_idx, int_idx, gl_idx;
+            bool record_vjp;
+            Dispatch::KernelOp op;
+
+            std::unique_ptr<KernelPlan> operator()(Params& params, size_t num_idx) const {
+                return make_plan(params, num_idx, mat_idx, int_idx, gl_idx, record_vjp, op);
+            }
+        };
+
+        struct VJPPlanFactory {
+            size_t mat_idx, int_idx, gl_idx;
+            Dispatch::KernelOp op;
+
+            std::unique_ptr<KernelPlan> operator()(VJPParams& params, size_t num_idx) const {
+                return make_vjp_plan(params, num_idx, mat_idx, int_idx, gl_idx, op);
+            }
+        };
+
+        template <Numeric NumT, class ParamsT, class Factory>
+        void run_raw(
+            ParamsT params,
+            Factory&& factory,
+            const api_erased_allocator_t& alloc = api_erased_allocator_t()
         ) {
-            Params params{
-                DefaultData<NumT>{in, out, vjp_data},
-                n,
-                dim,
-                samples,
-                t0,
-                tf
-            };
-
-            size_t num_idx = NumBackends::resolve(type_name_v<NumT>);
-
-            std::unique_ptr<KernelPlan> plan;
-            if constexpr (std::is_same_v<Factory, std::nullptr_t>)
-                plan = make_plan(params, num_idx, mat_idx, int_idx, gl_idx, record_vjp, op);
-            else
-                plan = factory(params, num_idx, mat_idx, int_idx, record_vjp, op);
+            const size_t num_idx = NumBackends::resolve(type_name_v<NumT>);
+            std::unique_ptr<KernelPlan> plan = std::forward<Factory>(factory)(params, num_idx);
             plan->run(alloc);
         }
 
-        template <Numeric NumT, class Factory = std::nullptr_t>
-        void run_vjp_raw_impl(
-            size_t n,
-            NumT* in,
-            NumT* cotangent,
-            NumT* out,
-            NumT* carry,
-            size_t samples,
-            size_t dim,
-            double t0,
-            double tf,
-            Dispatch::KernelOp op,
-            size_t mat_idx,
-            size_t int_idx,
-            size_t gl_idx,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
-            Factory factory = nullptr
-        ) {
-            VJPParams params{
-                VJPData<NumT>{in, cotangent, out, carry},
-                n,
-                dim,
-                samples,
-                t0,
-                tf
-            };
-
-            size_t num_idx = NumBackends::resolve(type_name_v<NumT>);
-
-            std::unique_ptr<KernelPlan> plan;
-            if constexpr (std::is_same_v<Factory, std::nullptr_t>)
-                plan = make_vjp_plan(params, num_idx, mat_idx, int_idx, gl_idx, op);
-            else
-                plan = factory(params, num_idx, mat_idx, int_idx, op);
-            plan->run(alloc);
-        }
-
-        template <Numeric NumT, class Factory = std::nullptr_t>
-        void run_spacecurve_raw_impl(
-            size_t n,
-            const NumT* in,
-            NumT* out,
-            NumT* vjp_data,
-            size_t samples,
-            double t0,
-            double tf,
-            Dispatch::KernelOp op,
-            size_t int_idx,
-            size_t gl_idx,
-            bool record_vjp,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
-            Factory factory = nullptr
-        ) {
-            size_t result_count = output_count(op, n);
-            std::vector<NumT> padded(samples * 4);
-            std::vector<NumT> padded_out(result_count * 4);
-
-            for (size_t i = 0; i < samples; ++i) {
+        template <Numeric NumT>
+        std::vector<NumT> pack_spacecurve(const NumT* in, size_t count) {
+            std::vector<NumT> padded(count * 4);
+            for (size_t i = 0; i < count; ++i) {
                 padded[4 * i] = NumT{0};
                 padded[4 * i + 1] = in[3 * i];
                 padded[4 * i + 2] = in[3 * i + 1];
                 padded[4 * i + 3] = in[3 * i + 2];
             }
+            return padded;
+        }
 
-            run_raw_impl(
-                n,
-                padded.data(),
-                padded_out.data(),
-                vjp_data,
-                samples,
-                2,
-                t0,
-                tf,
-                op,
-                MatrixBackends::resolve("SpaceCurve"),
-                int_idx,
-                gl_idx,
-                record_vjp,
-                alloc,
-                factory
-            );
-
-            for (size_t i = 0; i < result_count; ++i) {
-                out[3 * i] = padded_out[4 * i + 1];
-                out[3 * i + 1] = padded_out[4 * i + 2];
-                out[3 * i + 2] = padded_out[4 * i + 3];
+        template <Numeric NumT>
+        void unpack_spacecurve(const NumT* padded, NumT* out, size_t count) {
+            for (size_t i = 0; i < count; ++i) {
+                out[3 * i] = padded[4 * i + 1];
+                out[3 * i + 1] = padded[4 * i + 2];
+                out[3 * i + 2] = padded[4 * i + 3];
             }
         }
 
-        template <Numeric NumT, class Factory = std::nullptr_t>
-        void run_spacecurve_vjp_raw_impl(
-            size_t n,
-            NumT* in,
-            NumT* cotangent,
-            NumT* out,
-            NumT* carry,
-            size_t samples,
-            double t0,
-            double tf,
+        template <Numeric NumT, class Factory>
+        void run_spacecurve_raw(
+            Params params,
             Dispatch::KernelOp op,
-            size_t int_idx,
-            size_t gl_idx,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
-            Factory factory = nullptr
+            Factory&& factory,
+            const api_erased_allocator_t& alloc = api_erased_allocator_t()
         ) {
-            size_t result_count = output_count(op, n);
-            std::vector<NumT> padded_in(samples * 4);
-            std::vector<NumT> padded_cotangent(result_count * 4);
-            std::vector<NumT> padded_out(samples * 4);
-
-            for (size_t i = 0; i < samples; ++i) {
-                padded_in[4 * i] = NumT{0};
-                padded_in[4 * i + 1] = in[3 * i];
-                padded_in[4 * i + 2] = in[3 * i + 1];
-                padded_in[4 * i + 3] = in[3 * i + 2];
-            }
-
-            for (size_t i = 0; i < result_count; ++i) {
-                padded_cotangent[4 * i] = NumT{0};
-                padded_cotangent[4 * i + 1] = cotangent[3 * i];
-                padded_cotangent[4 * i + 2] = cotangent[3 * i + 1];
-                padded_cotangent[4 * i + 3] = cotangent[3 * i + 2];
-            }
-
-            run_vjp_raw_impl(
-                n,
-                padded_in.data(),
-                padded_cotangent.data(),
-                padded_out.data(),
-                carry,
-                samples,
-                2,
-                t0,
-                tf,
-                op,
-                MatrixBackends::resolve("SpaceCurve"),
-                int_idx,
-                gl_idx,
-                alloc,
-                factory
-            );
-
-            for (size_t i = 0; i < samples; ++i) {
-                out[3 * i] = padded_out[4 * i + 1];
-                out[3 * i + 1] = padded_out[4 * i + 2];
-                out[3 * i + 2] = padded_out[4 * i + 3];
-            }
+            auto& data = std::get<DefaultData<NumT>>(params.data);
+            const size_t result_count = output_count(op, params.n);
+            std::vector<NumT> padded_in = pack_spacecurve(data.in, params.samples);
+            std::vector<NumT> padded_out(result_count * 4);
+            NumT* out = data.out;
+            NumT* carry = data.vjp_data;
+            params.data = DefaultData<NumT>{padded_in.data(), padded_out.data(), carry};
+            params.dim = 2;
+            run_raw<NumT>(std::move(params), std::forward<Factory>(factory), alloc);
+            unpack_spacecurve(padded_out.data(), out, result_count);
         }
 
-    }
+        template <Numeric NumT, class Factory>
+        void run_spacecurve_raw(
+            VJPParams params,
+            Dispatch::KernelOp op,
+            Factory&& factory,
+            const api_erased_allocator_t& alloc = api_erased_allocator_t()
+        ) {
+            auto& data = std::get<VJPData<NumT>>(params.data);
+            const size_t result_count = output_count(op, params.n);
+            const size_t samples = params.samples;
+            std::vector<NumT> padded_in = pack_spacecurve(data.in, samples);
+            std::vector<NumT> padded_cotangent = pack_spacecurve(data.cotangent, result_count);
+            std::vector<NumT> padded_out(samples * 4);
+            NumT* out = data.out;
+            NumT* carry = data.carry;
+            params.data = VJPData<NumT>{padded_in.data(), padded_cotangent.data(), padded_out.data(), carry};
+            params.dim = 2;
+            run_raw<NumT>(std::move(params), std::forward<Factory>(factory), alloc);
+            unpack_spacecurve(padded_out.data(), out, samples);
+        }
 
-    template <Numeric NumT>
-    void run_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        NumT* vjp_data,
-        size_t samples,
-        size_t dim,
-        double t0,
-        double tf,
-        Dispatch::KernelOp op,
-        size_t mat_idx,
-        size_t int_idx,
-        bool record_vjp = false
-    ) {
-        detail::validate_raw_buffers(in, out);
-        if (record_vjp && vjp_data == nullptr) throw std::invalid_argument("record_vjp requires a carry buffer");
-        detail::matrix_input_shape(n, std::array<size_t, 3>{samples, dim, dim});
-
-        size_t entry_count = detail::checked_matrix_entry_count(samples, dim);
-        std::vector<NumT> input_copy(entry_count);
-        std::copy_n(in, entry_count, input_copy.data());
-
-        detail::run_raw_impl(
-            n,
-            input_copy.data(),
-            out,
-            vjp_data,
-            samples,
-            dim,
-            t0,
-            tf,
-            op,
-            mat_idx,
-            int_idx,
-            GLBackends::resolve("Auto"),
-            record_vjp
-        );
-    }
-
-    template <Numeric NumT>
-    void run_vjp_raw(
-        size_t n,
-        NumT* in,
-        NumT* cotangent,
-        NumT* out,
-        NumT* carry,
-        size_t samples,
-        size_t dim,
-        double t0,
-        double tf,
-        Dispatch::KernelOp op,
-        size_t mat_idx,
-        size_t int_idx,
-        size_t gl_idx = GLBackends::resolve("Auto")
-    ) {
-        detail::validate_raw_buffers(in, out);
-        if (cotangent == nullptr) throw std::invalid_argument("cotangent buffer must not be null");
-        detail::matrix_input_shape(n, std::array<size_t, 3>{samples, dim, dim});
-
-        detail::run_vjp_raw_impl(
-            n,
-            in,
-            cotangent,
-            out,
-            carry,
-            samples,
-            dim,
-            t0,
-            tf,
-            op,
-            mat_idx,
-            int_idx,
-            gl_idx
-        );
-    }
-
-    template <Numeric NumT>
-    void run_vjp_raw(
-        size_t n,
-        NumT* in,
-        NumT* cotangent,
-        NumT* out,
-        NumT* carry,
-        size_t samples,
-        size_t dim,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view matrix_backend,
-        std::string_view integrator,
-        std::string_view gl_backend = "Auto"
-    ) {
-        run_vjp_raw(
-            n,
-            in,
-            cotangent,
-            out,
-            carry,
-            samples,
-            dim,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            MatrixBackends::resolve(matrix_backend),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend)
-        );
-    }
-
-    template <Numeric NumT>
-    void run_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        size_t samples,
-        size_t dim,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view matrix_backend,
-        std::string_view integrator,
-        bool record_vjp = false
-    ) {
-        run_raw(
-            n,
-            in,
-            out,
-            static_cast<NumT*>(nullptr),
-            samples,
-            dim,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            MatrixBackends::resolve(matrix_backend),
-            IntegratorBackends::resolve(integrator),
-            record_vjp
-        );
-    }
-
-    template <Numeric NumT>
-    void run_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        NumT* vjp_data,
-        size_t samples,
-        size_t dim,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view matrix_backend,
-        std::string_view integrator,
-        bool record_vjp = false
-    ) {
-        run_raw(
-            n,
-            in,
-            out,
-            vjp_data,
-            samples,
-            dim,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            MatrixBackends::resolve(matrix_backend),
-            IntegratorBackends::resolve(integrator),
-            record_vjp
-        );
-    }
-
-    template <Numeric NumT>
-    void run_spacecurve_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        NumT* vjp_data,
-        size_t samples,
-        double t0,
-        double tf,
-        Dispatch::KernelOp op,
-        size_t int_idx,
-        bool record_vjp = false
-    ) {
-        detail::validate_raw_buffers(in, out);
-        if (record_vjp && vjp_data == nullptr) throw std::invalid_argument("record_vjp requires a carry buffer");
-        detail::spacecurve_input_shape(n, std::array<size_t, 2>{samples, 3});
-
-        detail::run_spacecurve_raw_impl(
-            n,
-            in,
-            out,
-            vjp_data,
-            samples,
-            t0,
-            tf,
-            op,
-            int_idx,
-            GLBackends::resolve("Auto"),
-            record_vjp
-        );
-    }
-
-    template <Numeric NumT>
-    void run_spacecurve_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        size_t samples,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view integrator,
-        bool record_vjp = false
-    ) {
-        run_spacecurve_raw(
-            n,
-            in,
-            out,
-            static_cast<NumT*>(nullptr),
-            samples,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            IntegratorBackends::resolve(integrator),
-            record_vjp
-        );
-    }
-
-    template <Numeric NumT>
-    void run_spacecurve_vjp_raw(
-        size_t n,
-        NumT* in,
-        NumT* cotangent,
-        NumT* out,
-        NumT* carry,
-        size_t samples,
-        double t0,
-        double tf,
-        Dispatch::KernelOp op,
-        size_t int_idx,
-        size_t gl_idx = GLBackends::resolve("Auto")
-    ) {
-        detail::validate_raw_buffers(in, out);
-        if (cotangent == nullptr) throw std::invalid_argument("cotangent buffer must not be null");
-        detail::spacecurve_input_shape(n, std::array<size_t, 2>{samples, 3});
-
-        detail::run_spacecurve_vjp_raw_impl(
-            n,
-            in,
-            cotangent,
-            out,
-            carry,
-            samples,
-            t0,
-            tf,
-            op,
-            int_idx,
-            gl_idx
-        );
-    }
-
-    template <Numeric NumT>
-    void run_spacecurve_vjp_raw(
-        size_t n,
-        NumT* in,
-        NumT* cotangent,
-        NumT* out,
-        NumT* carry,
-        size_t samples,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view integrator,
-        std::string_view gl_backend = "Auto"
-    ) {
-        run_spacecurve_vjp_raw(
-            n,
-            in,
-            cotangent,
-            out,
-            carry,
-            samples,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            IntegratorBackends::resolve(integrator),
-            GLBackends::resolve(gl_backend)
-        );
-    }
-
-    template <Numeric NumT>
-    void run_spacecurve_raw(
-        size_t n,
-        const NumT* in,
-        NumT* out,
-        NumT* vjp_data,
-        size_t samples,
-        double t0,
-        double tf,
-        std::string_view op,
-        std::string_view integrator,
-        bool record_vjp = false
-    ) {
-        run_spacecurve_raw(
-            n,
-            in,
-            out,
-            vjp_data,
-            samples,
-            t0,
-            tf,
-            Dispatch::op_from_str(op),
-            IntegratorBackends::resolve(integrator),
-            record_vjp
-        );
     }
 
 }
