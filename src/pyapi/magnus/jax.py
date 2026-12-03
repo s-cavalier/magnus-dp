@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import operator
 from functools import partial
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 import numpy as np
 
@@ -10,6 +10,7 @@ from . import _core
 
 if TYPE_CHECKING:
     from ._generated_typing import GLBackendName, IntegratorName, KernelOpName, MatrixBackendName
+    JaxGLBackendName = GLBackendName | Literal["threadpool"]
 
 try:
     import jax
@@ -79,7 +80,7 @@ def _matrix_call(
     tf: float,
     matrix_backend: MatrixBackendName,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     register_ffi_targets()
@@ -123,7 +124,7 @@ def _spacecurve_call(
     t0: float,
     tf: float,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     register_ffi_targets()
@@ -168,7 +169,7 @@ def _matrix_bwd_call(
     tf: float,
     matrix_backend: MatrixBackendName,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
 ):
     call = jax.ffi.ffi_call(
         "magnus_matrix_bwd",
@@ -196,7 +197,7 @@ def _spacecurve_bwd_call(
     t0: float,
     tf: float,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
 ):
     call = jax.ffi.ffi_call(
         "magnus_spacecurve_bwd",
@@ -222,7 +223,7 @@ def _matrix_fwd(
     tf: float,
     matrix_backend: MatrixBackendName,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     data = jnp.asarray(data)
@@ -241,7 +242,7 @@ def _spacecurve_fwd(
     t0: float,
     tf: float,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     data = jnp.asarray(data)
@@ -262,7 +263,7 @@ def _matrix_custom(
     tf: float,
     matrix_backend: MatrixBackendName,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     return _matrix_call(op, n, data, t0, tf, matrix_backend, integrator, gl_backend, record_vjp)
@@ -275,7 +276,7 @@ def _matrix_bwd(
     tf: float,
     matrix_backend: MatrixBackendName,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
     residuals: tuple[Any, ...],
     cotangent: Any,
@@ -312,7 +313,7 @@ def _spacecurve_custom(
     t0: float,
     tf: float,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
 ):
     return _spacecurve_call(op, n, data, t0, tf, integrator, gl_backend, record_vjp)
@@ -324,7 +325,7 @@ def _spacecurve_bwd(
     t0: float,
     tf: float,
     integrator: IntegratorName,
-    gl_backend: GLBackendName,
+    gl_backend: JaxGLBackendName,
     record_vjp: bool,
     residuals: tuple[Any, ...],
     cotangent: Any,
@@ -391,7 +392,7 @@ def _compute_sampled(
     op: KernelOpName = "sum",
     matrix_backend: MatrixBackendName = "Auto",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool = False,
 ):
     return _matrix_custom(data, op, n, t0, tf, matrix_backend, integrator, gl_backend, record_vjp)
@@ -405,7 +406,7 @@ def _compute_sc_sampled(
     *,
     op: KernelOpName = "sum",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool = False,
 ):
     return _spacecurve_custom(data, op, n, t0, tf, integrator, gl_backend, record_vjp)
@@ -423,7 +424,7 @@ def compute(
     vectorized: bool = True,
     matrix_backend: MatrixBackendName = "Auto",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool = False,
 ):
     """Return the Magnus output and, when requested, its saved forward carry."""
@@ -459,7 +460,7 @@ def compute_sc(
     dtype: Any = None,
     vectorized: bool = True,
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool = False,
 ):
     """Return the SpaceCurve Magnus output and, when requested, its saved forward carry."""

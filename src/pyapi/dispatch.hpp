@@ -329,6 +329,7 @@ namespace Dispatch {
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
     void one(
         Params& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using numeric_t = typename Int::numeric_t;
@@ -343,13 +344,14 @@ namespace Dispatch {
 
         auto recorder = make_vjp_recorder<RecordVJP, Int>(p);
         Magnus::one<Int, decltype(recorder), GLIntegrator>(
-            out, p.n, in, p.t0, p.tf, recorder, typed_alloc
+            out, p.n, in, p.t0, p.tf, recorder, glintegrator, typed_alloc
         );
     }
 
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
     void many(
         Params& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using numeric_t = typename Int::numeric_t;
@@ -364,13 +366,14 @@ namespace Dispatch {
 
         auto recorder = make_vjp_recorder<RecordVJP, Int>(p);
         Magnus::many<Int, decltype(recorder), GLIntegrator>(
-            out, in, p.t0, p.tf, recorder, typed_alloc
+            out, in, p.t0, p.tf, recorder, glintegrator, typed_alloc
         );
     }
 
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
     void sum(
         Params& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using numeric_t = typename Int::numeric_t;
@@ -385,15 +388,15 @@ namespace Dispatch {
 
         auto recorder = make_vjp_recorder<RecordVJP, Int>(p);
         Magnus::sum<Int, decltype(recorder), GLIntegrator>(
-            out, p.n, in, p.t0, p.tf, recorder, typed_alloc
+            out, p.n, in, p.t0, p.tf, recorder, glintegrator, typed_alloc
         );
     }
 }
-    template <class NumT>
-    using kernel_dispatch_t = void(*)(Params&, const api_allocator_t<NumT>&);
+    template <class NumT, class GLIntegrator>
+    using kernel_dispatch_t = void(*)(Params&, GLIntegrator&, const api_allocator_t<NumT>&);
 
     template <Integrator Int, class GLIntegrator, bool RecordVJP>
-    inline constexpr std::array<kernel_dispatch_t<typename Int::numeric_t>, 3> kernels{
+    inline constexpr std::array<kernel_dispatch_t<typename Int::numeric_t, GLIntegrator>, 3> kernels{
 #if MAGNUS_KERNEL_ENABLE_ONE
         &Dispatch::one<Int, GLIntegrator, RecordVJP>,
 #else
@@ -415,6 +418,7 @@ namespace Dispatch {
     template <Integrator Int, class GLIntegrator = GL_forloop>
     void one_vjp(
         VJPParams& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using NumT = typename Int::numeric_t;
@@ -429,12 +433,13 @@ namespace Dispatch {
         SpanT A(buffers.in, p.dim, p.samples);
         auto carry = p.template make_vjp_carry<NumT>();
 
-        VJP::one<Int, GLIntegrator>(dA, dOut, p.n, A, p.t0, p.tf, carry ? &*carry : nullptr, typed_alloc);
+        VJP::one<Int, GLIntegrator>(dA, dOut, p.n, A, p.t0, p.tf, carry ? &*carry : nullptr, glintegrator, typed_alloc);
     }
 
     template <Integrator Int, class GLIntegrator = GL_forloop>
     void many_vjp(
         VJPParams& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using NumT = typename Int::numeric_t;
@@ -448,12 +453,13 @@ namespace Dispatch {
         SpanT A(buffers.in, p.dim, p.samples);
         auto carry = p.template make_vjp_carry<NumT>();
 
-        VJP::many<Int, GLIntegrator>(dA, dOut, A, p.t0, p.tf, carry ? &*carry : nullptr, typed_alloc);
+        VJP::many<Int, GLIntegrator>(dA, dOut, A, p.t0, p.tf, carry ? &*carry : nullptr, glintegrator, typed_alloc);
     }
 
     template <Integrator Int, class GLIntegrator = GL_forloop>
     void sum_vjp(
         VJPParams& p,
+        GLIntegrator& glintegrator,
         const api_allocator_t<typename Int::numeric_t>& alloc = api_allocator_t<typename Int::numeric_t>()
     ) {
         using NumT = typename Int::numeric_t;
@@ -468,14 +474,14 @@ namespace Dispatch {
         SpanT A(buffers.in, p.dim, p.samples);
         auto carry = p.template make_vjp_carry<NumT>();
 
-        VJP::sum<Int, GLIntegrator>(dA, dOut, p.n, A, p.t0, p.tf, carry ? &*carry : nullptr, typed_alloc);
+        VJP::sum<Int, GLIntegrator>(dA, dOut, p.n, A, p.t0, p.tf, carry ? &*carry : nullptr, glintegrator, typed_alloc);
     }
 }
-    template <class NumT>
-    using vjp_kernel_dispatch_t = void(*)(VJPParams&, const api_allocator_t<NumT>&);
+    template <class NumT, class GLIntegrator>
+    using vjp_kernel_dispatch_t = void(*)(VJPParams&, GLIntegrator&, const api_allocator_t<NumT>&);
 
     template <Integrator Int, class GLIntegrator = GL_forloop>
-    inline constexpr std::array<vjp_kernel_dispatch_t<typename Int::numeric_t>, 3> vjp_kernels{
+    inline constexpr std::array<vjp_kernel_dispatch_t<typename Int::numeric_t, GLIntegrator>, 3> vjp_kernels{
 #if MAGNUS_ENABLE_VJP && MAGNUS_KERNEL_ENABLE_ONE
         &Dispatch::one_vjp<Int, GLIntegrator>,
 #else
@@ -501,43 +507,47 @@ namespace Dispatch {
         ) = 0;
     };
 
-    template <Integrator Int>
+    template <Integrator Int, class GLIntegrator>
     class TypedKernelPlan final : public KernelPlan {
         Params p;
-        kernel_dispatch_t<typename Int::numeric_t> kernel_ptr;
+        GLIntegrator glintegrator;
+        kernel_dispatch_t<typename Int::numeric_t, GLIntegrator> kernel_ptr;
     
     public:
         explicit TypedKernelPlan(
-            Params params, 
-            kernel_dispatch_t<typename Int::numeric_t> kernel_ptr
-        ) : p( std::move(params) ), kernel_ptr(kernel_ptr) {}
+            Params params,
+            GLIntegrator glintegrator,
+            kernel_dispatch_t<typename Int::numeric_t, GLIntegrator> kernel_ptr
+        ) : p(std::move(params)), glintegrator(std::move(glintegrator)), kernel_ptr(kernel_ptr) {}
 
         size_t divisibility_requirement() const override {
             return Int::divisibility_requirement();
         }
 
         void run(const api_erased_allocator_t& alloc) override {
-            kernel_ptr(p, api_allocator_t<typename Int::numeric_t>(alloc.resource()));
+            kernel_ptr(p, glintegrator, api_allocator_t<typename Int::numeric_t>(alloc.resource()));
         }
     };
 
-    template <Integrator Int>
+    template <Integrator Int, class GLIntegrator>
     class TypedVJPKernelPlan final : public KernelPlan {
         VJPParams p;
-        vjp_kernel_dispatch_t<typename Int::numeric_t> kernel_ptr;
+        GLIntegrator glintegrator;
+        vjp_kernel_dispatch_t<typename Int::numeric_t, GLIntegrator> kernel_ptr;
 
     public:
         explicit TypedVJPKernelPlan(
             VJPParams params,
-            vjp_kernel_dispatch_t<typename Int::numeric_t> kernel_ptr
-        ) : p(std::move(params)), kernel_ptr(kernel_ptr) {}
+            GLIntegrator glintegrator,
+            vjp_kernel_dispatch_t<typename Int::numeric_t, GLIntegrator> kernel_ptr
+        ) : p(std::move(params)), glintegrator(std::move(glintegrator)), kernel_ptr(kernel_ptr) {}
 
         size_t divisibility_requirement() const override {
             return Int::divisibility_requirement();
         }
 
         void run(const api_erased_allocator_t& alloc) override {
-            kernel_ptr(p, api_allocator_t<typename Int::numeric_t>(alloc.resource()));
+            kernel_ptr(p, glintegrator, api_allocator_t<typename Int::numeric_t>(alloc.resource()));
         }
     };
 

@@ -21,6 +21,23 @@ import magnus
 import magnus.jax as magnus_jax
 
 
+def test_jax_threadpool_matches_serial_forward_and_vjp():
+    data = jnp.arange(36.0).reshape(9, 2, 2) / 30.0
+
+    def run(value, backend):
+        return magnus_jax.compute(
+            4, lambda _: value, 0.0, 1.0, 9,
+            matrix_backend="Fixed2", integrator="Boole", gl_backend=backend,
+        )
+
+    serial = jax.jit(lambda value: run(value, "serial"))(data)
+    parallel = jax.jit(lambda value: run(value, "threadpool"))(data)
+    np.testing.assert_allclose(parallel, serial, rtol=0, atol=1e-12)
+
+    gradient = jax.jit(jax.grad(lambda value: jnp.sum(run(value, "threadpool"))))(data)
+    assert gradient.shape == data.shape
+
+
 def test_jax_matrix_record_vjp_controls_return_contract():
     data = jnp.arange(36.0).reshape(9, 2, 2) / 30.0
     args = (4, lambda _: data, 0.0, 1.0, 9)

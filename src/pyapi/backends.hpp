@@ -22,6 +22,91 @@ namespace Magnus {
 
     namespace detail {
 
+        template <class ParamsT, class Factory>
+        std::unique_ptr<Magnus::KernelPlan> dispatch_plan(
+            ParamsT& p,
+            size_t num_idx,
+            size_t mat_idx,
+            size_t int_idx,
+            Factory&& factory
+        ) {
+            using namespace Magnus;
+
+            if ( p.n > 1 ) {
+                size_t required_order = gl_max_n(p.n);
+                if ( required_order > GLTable::get()->max_order() ) throw std::invalid_argument("requested magnus order exceeds GL table. Consider providing a larger table.");
+            }
+
+            return NumBackends::dispatch( num_idx, p, [&]<Dispatchable NumSpec>() -> std::unique_ptr<KernelPlan> {
+                using NumT = typename NumSpec::type;
+
+                return MatrixBackends::dispatch( mat_idx, p, [&]<Dispatchable MatSpec> () -> std::unique_ptr<KernelPlan> {
+                    using MatPolicy = typename MatSpec::template type<NumT>;
+                    static_assert(MatrixPolicy<MatPolicy>);
+
+                    return IntegratorBackends::dispatch( int_idx, p, [&]<Dispatchable IntSpec> () -> std::unique_ptr<KernelPlan> {
+                        using Int = typename IntSpec::template type<NumT, MatPolicy>;
+                        static_assert( Integrator<Int> );
+
+                        if ( (p.samples - 1) % Int::divisibility_requirement() != 0 ) throw std::invalid_argument("sample interval count violates integrator divisibility (a power of 2 is recommneded; i.e., total samples is 2^k + 1 for some k > 4)");
+
+                        return std::forward<Factory>(factory).template operator()<Int>();
+                    } );
+
+                });
+
+            });
+        }
+    }
+
+    template <class GLIntegrator>
+    std::unique_ptr<KernelPlan> make_plan_with_gl(
+        Params& p, size_t num_idx, size_t mat_idx, size_t int_idx,
+        bool vjp_record, Dispatch::KernelOp op, GLIntegrator glintegrator
+    ) {
+        const size_t kernel_idx = static_cast<size_t>(op);
+        if (!Dispatch::kernel_enabled(op)) throw std::invalid_argument("kernel operation was not compiled into this build");
+
+        return detail::dispatch_plan(p, num_idx, mat_idx, int_idx, [&]<Integrator Int>() -> std::unique_ptr<KernelPlan> {
+#if MAGNUS_ENABLE_VJP
+            if (vjp_record) {
+                if (kernel_idx >= kernels<Int, GLIntegrator, true>.size()) throw std::invalid_argument("invalid kernel operation");
+                return std::make_unique<TypedKernelPlan<Int, GLIntegrator>>(
+                    std::move(p), std::move(glintegrator), kernels<Int, GLIntegrator, true>[kernel_idx]
+                );
+            }
+#else
+            if (vjp_record) throw std::invalid_argument("VJP support was not compiled into this build");
+#endif
+            if (kernel_idx >= kernels<Int, GLIntegrator, false>.size()) throw std::invalid_argument("invalid kernel operation");
+            return std::make_unique<TypedKernelPlan<Int, GLIntegrator>>(
+                std::move(p), std::move(glintegrator), kernels<Int, GLIntegrator, false>[kernel_idx]
+            );
+        });
+    }
+
+    template <class GLIntegrator>
+    std::unique_ptr<KernelPlan> make_vjp_plan_with_gl(
+        VJPParams& p, size_t num_idx, size_t mat_idx, size_t int_idx,
+        Dispatch::KernelOp op, GLIntegrator glintegrator
+    ) {
+#if MAGNUS_ENABLE_VJP
+        const size_t kernel_idx = static_cast<size_t>(op);
+        if (!Dispatch::kernel_enabled(op)) throw std::invalid_argument("kernel operation was not compiled into this build");
+        return detail::dispatch_plan(p, num_idx, mat_idx, int_idx, [&]<Integrator Int>() -> std::unique_ptr<KernelPlan> {
+            if (kernel_idx >= vjp_kernels<Int, GLIntegrator>.size()) throw std::invalid_argument("invalid kernel operation");
+            return std::make_unique<TypedVJPKernelPlan<Int, GLIntegrator>>(
+                std::move(p), std::move(glintegrator), vjp_kernels<Int, GLIntegrator>[kernel_idx]
+            );
+        });
+#else
+        (void)p; (void)num_idx; (void)mat_idx; (void)int_idx; (void)op; (void)glintegrator;
+        throw std::invalid_argument("VJP support was not compiled into this build");
+#endif
+    }
+
+    namespace detail {
+
         struct MatrixInputShape {
             size_t samples;
             size_t dim;
@@ -177,7 +262,7 @@ namespace Magnus {
             if (out == nullptr) throw std::invalid_argument("output buffer must not be null");
         }
 
-        template <Numeric NumT>
+        template <Numeric NumT, class Factory = std::nullptr_t>
         void run_raw_impl(
             size_t n,
             NumT* in,
@@ -192,7 +277,8 @@ namespace Magnus {
             size_t int_idx,
             size_t gl_idx,
             bool record_vjp,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t()
+            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
+            Factory factory = nullptr
         ) {
             Params params{
                 DefaultData<NumT>{in, out, vjp_data},
@@ -205,19 +291,15 @@ namespace Magnus {
 
             size_t num_idx = NumBackends::resolve(type_name_v<NumT>);
 
-            std::unique_ptr<KernelPlan> plan = make_plan(
-                params,
-                num_idx,
-                mat_idx,
-                int_idx,
-                gl_idx,
-                record_vjp,
-                op
-            );
+            std::unique_ptr<KernelPlan> plan;
+            if constexpr (std::is_same_v<Factory, std::nullptr_t>)
+                plan = make_plan(params, num_idx, mat_idx, int_idx, gl_idx, record_vjp, op);
+            else
+                plan = factory(params, num_idx, mat_idx, int_idx, record_vjp, op);
             plan->run(alloc);
         }
 
-        template <Numeric NumT>
+        template <Numeric NumT, class Factory = std::nullptr_t>
         void run_vjp_raw_impl(
             size_t n,
             NumT* in,
@@ -232,7 +314,8 @@ namespace Magnus {
             size_t mat_idx,
             size_t int_idx,
             size_t gl_idx,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t()
+            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
+            Factory factory = nullptr
         ) {
             VJPParams params{
                 VJPData<NumT>{in, cotangent, out, carry},
@@ -245,18 +328,15 @@ namespace Magnus {
 
             size_t num_idx = NumBackends::resolve(type_name_v<NumT>);
 
-            std::unique_ptr<KernelPlan> plan = make_vjp_plan(
-                params,
-                num_idx,
-                mat_idx,
-                int_idx,
-                gl_idx,
-                op
-            );
+            std::unique_ptr<KernelPlan> plan;
+            if constexpr (std::is_same_v<Factory, std::nullptr_t>)
+                plan = make_vjp_plan(params, num_idx, mat_idx, int_idx, gl_idx, op);
+            else
+                plan = factory(params, num_idx, mat_idx, int_idx, op);
             plan->run(alloc);
         }
 
-        template <Numeric NumT>
+        template <Numeric NumT, class Factory = std::nullptr_t>
         void run_spacecurve_raw_impl(
             size_t n,
             const NumT* in,
@@ -269,7 +349,8 @@ namespace Magnus {
             size_t int_idx,
             size_t gl_idx,
             bool record_vjp,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t()
+            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
+            Factory factory = nullptr
         ) {
             size_t result_count = output_count(op, n);
             std::vector<NumT> padded(samples * 4);
@@ -296,7 +377,8 @@ namespace Magnus {
                 int_idx,
                 gl_idx,
                 record_vjp,
-                alloc
+                alloc,
+                factory
             );
 
             for (size_t i = 0; i < result_count; ++i) {
@@ -306,7 +388,7 @@ namespace Magnus {
             }
         }
 
-        template <Numeric NumT>
+        template <Numeric NumT, class Factory = std::nullptr_t>
         void run_spacecurve_vjp_raw_impl(
             size_t n,
             NumT* in,
@@ -319,7 +401,8 @@ namespace Magnus {
             Dispatch::KernelOp op,
             size_t int_idx,
             size_t gl_idx,
-            const api_erased_allocator_t& alloc = api_erased_allocator_t()
+            const api_erased_allocator_t& alloc = api_erased_allocator_t(),
+            Factory factory = nullptr
         ) {
             size_t result_count = output_count(op, n);
             std::vector<NumT> padded_in(samples * 4);
@@ -354,7 +437,8 @@ namespace Magnus {
                 MatrixBackends::resolve("SpaceCurve"),
                 int_idx,
                 gl_idx,
-                alloc
+                alloc,
+                factory
             );
 
             for (size_t i = 0; i < samples; ++i) {

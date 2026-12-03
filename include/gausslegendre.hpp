@@ -8,7 +8,6 @@
 #include <atomic>
 #include <algorithm>
 #include <functional>
-#include <latch>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -26,37 +25,6 @@ namespace Magnus {
             const double* nodes;
             const double* weights;
         };
-
-        class GLThreadPool {
-        public:
-            virtual ~GLThreadPool() = default;
-
-            virtual size_t thread_count() const = 0;
-            virtual void schedule(std::move_only_function<void() noexcept> fn) noexcept = 0;
-        };
-
-        inline thread_local GLThreadPool* current_gl_thread_pool = nullptr;
-
-        class ScopedGLThreadPool {
-            GLThreadPool* previous;
-
-        public:
-            explicit ScopedGLThreadPool(GLThreadPool& pool) noexcept :
-                previous(std::exchange(current_gl_thread_pool, &pool)) {}
-
-            ~ScopedGLThreadPool() {
-                current_gl_thread_pool = previous;
-            }
-
-            ScopedGLThreadPool(const ScopedGLThreadPool&) = delete;
-            ScopedGLThreadPool& operator=(const ScopedGLThreadPool&) = delete;
-            ScopedGLThreadPool(ScopedGLThreadPool&&) = delete;
-            ScopedGLThreadPool& operator=(ScopedGLThreadPool&&) = delete;
-        };
-
-        inline bool has_gl_thread_pool() noexcept {
-            return current_gl_thread_pool != nullptr;
-        }
 
     }
 
@@ -133,16 +101,16 @@ namespace Magnus {
     concept GLNoThrowInvocable = std::is_nothrow_invocable_v<Fn&, size_t, int>;
 
     struct GL_forloop {
-        static constexpr size_t lane_count([[maybe_unused]]size_t) { return 1; }
+        constexpr size_t lane_count([[maybe_unused]]size_t) { return 1; }
 
-        static void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
+        void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
             for (size_t q = 0; q < order; ++q) std::invoke(fn, q, 0);
         }
 
     };
 
     struct GL_openmp {
-        static size_t lane_count(size_t order) {
+        size_t lane_count(size_t order) {
 #ifdef _OPENMP
             return std::min(order, size_t(omp_get_max_threads()));
 #else
@@ -150,7 +118,7 @@ namespace Magnus {
 #endif
         }
 
-        static void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
+        void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
 #ifdef _OPENMP
             int lanes = static_cast<int>(lane_count(order));
             #pragma omp parallel for schedule(static) num_threads(lanes)
@@ -162,43 +130,6 @@ namespace Magnus {
 #endif
         }
 
-    };
-
-    struct GL_threadpool {
-        static size_t lane_count(size_t order) {
-            if (!detail::has_gl_thread_pool()) {
-                throw std::runtime_error("no thread pool is active for the current call");
-            }
-
-            const size_t threads = std::max(size_t{1}, detail::current_gl_thread_pool->thread_count());
-            return std::min(order, threads);
-        }
-
-        static void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
-            detail::GLThreadPool* pool = detail::current_gl_thread_pool;
-            if (pool == nullptr) {
-                throw std::runtime_error("no thread pool is active for the current call");
-            }
-
-            const size_t lanes = lane_count(order);
-            std::latch done(lanes - 1);
-
-            auto run_lane = [&](size_t lane) noexcept {
-                const size_t begin = order * lane / lanes;
-                const size_t end = order * (lane + 1) / lanes;
-                for (size_t q = begin; q < end; ++q) std::invoke(fn, q, lane);
-            };
-
-            for (size_t lane = 1; lane < lanes; ++lane) {
-                pool->schedule([&, lane] noexcept {
-                    run_lane(lane);
-                    done.count_down();
-                });
-            }
-
-            run_lane(0);
-            done.wait();
-        }
     };
 
 }

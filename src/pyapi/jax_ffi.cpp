@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <functional>
+#include <latch>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -19,7 +20,7 @@ namespace Magnus::JaxFfi {
 
 namespace {
 
-class XlaGLThreadPool final : public Magnus::detail::GLThreadPool {
+class XlaGLThreadPool {
     ffi::ThreadPool& pool;
     size_t threads;
 
@@ -28,16 +29,45 @@ public:
         pool(pool),
         threads(static_cast<size_t>(std::max<int64_t>(1, pool.num_threads()))) {}
 
-    size_t thread_count() const override {
+    size_t thread_count() const {
         return threads;
     }
 
-    void schedule(std::move_only_function<void() noexcept> fn) noexcept override {
+    void schedule(std::move_only_function<void() noexcept> fn) noexcept {
         pool.Schedule([fn = std::move(fn)]() mutable noexcept {
             std::invoke(fn);
         });
     }
+
+    size_t lane_count(size_t order) const {
+        return std::min(order, threads);
+    }
+
+    void invoke(size_t order, GLNoThrowInvocable auto&& fn) {
+        const size_t lanes = lane_count(order);
+        std::latch done(lanes - 1);
+
+        auto run_lane = [&](size_t lane) noexcept {
+            const size_t begin = order * lane / lanes;
+            const size_t end = order * (lane + 1) / lanes;
+            for (size_t q = begin; q < end; ++q) std::invoke(fn, q, static_cast<int>(lane));
+        };
+
+        for (size_t lane = 1; lane < lanes; ++lane) {
+            schedule([&, lane] noexcept {
+                run_lane(lane);
+                done.count_down();
+            });
+        }
+        run_lane(0);
+        done.wait();
+    }
 };
+
+bool use_xla_pool(std::string_view backend, size_t n, size_t samples) {
+    if (backend == "threadpool") return true;
+    return backend == "Auto" && detail::enough_parallel_gl_work(n, samples);
+}
 
 template <Numeric NumT>
 ffi::Error matrix_impl(
@@ -51,23 +81,48 @@ ffi::Error matrix_impl(
     size_t samples,
     size_t dim,
     ffi::AnyBuffer data,
-    ffi::Result<ffi::AnyBuffer> out
+    ffi::Result<ffi::AnyBuffer> out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        nullptr,
-        samples,
-        dim,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        MatrixBackends::resolve(matrix_backend),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend),
-        false
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( Params& p, size_t num_idx, size_t mat_idx, size_t int_idx, bool record_vjp, Dispatch::KernelOp op ) {
+            return make_plan_with_gl(p, num_idx, mat_idx, int_idx, record_vjp, op, pool);
+        };
+        detail::run_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            nullptr,
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            false,
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            nullptr,
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            false,
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -85,23 +140,48 @@ ffi::Error matrix_impl_fwd(
     size_t dim,
     ffi::AnyBuffer data,
     ffi::Result<ffi::AnyBuffer> out,
-    ffi::Result<ffi::AnyBuffer> carry_out
+    ffi::Result<ffi::AnyBuffer> carry_out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        carry_out->typed_data<NumT>(),
-        samples,
-        dim,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        MatrixBackends::resolve(matrix_backend),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend),
-        true
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( Params& p, size_t num_idx, size_t mat_idx, size_t int_idx, bool record_vjp, Dispatch::KernelOp op ) {
+            return make_plan_with_gl(p, num_idx, mat_idx, int_idx, record_vjp, op, pool);
+        };
+        detail::run_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry_out->typed_data<NumT>(),
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            true,
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry_out->typed_data<NumT>(),
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            true,
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -116,21 +196,44 @@ ffi::Error spacecurve_impl(
     std::string_view gl_backend,
     size_t samples,
     ffi::AnyBuffer data,
-    ffi::Result<ffi::AnyBuffer> out
+    ffi::Result<ffi::AnyBuffer> out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_spacecurve_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        nullptr,
-        samples,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend),
-        false
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( Params& p, size_t num_idx, size_t mat_idx, size_t int_idx, bool record_vjp, Dispatch::KernelOp op ) {
+            return make_plan_with_gl(p, num_idx, mat_idx, int_idx, record_vjp, op, pool);
+        };
+        detail::run_spacecurve_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            nullptr,
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            false,
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_spacecurve_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            nullptr,
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            false,
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -146,21 +249,44 @@ ffi::Error spacecurve_impl_fwd(
     size_t samples,
     ffi::AnyBuffer data,
     ffi::Result<ffi::AnyBuffer> out,
-    ffi::Result<ffi::AnyBuffer> carry_out
+    ffi::Result<ffi::AnyBuffer> carry_out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_spacecurve_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        carry_out->typed_data<NumT>(),
-        samples,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend),
-        true
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( Params& p, size_t num_idx, size_t mat_idx, size_t int_idx, bool record_vjp, Dispatch::KernelOp op ) {
+            return make_plan_with_gl(p, num_idx, mat_idx, int_idx, record_vjp, op, pool);
+        };
+        detail::run_spacecurve_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry_out->typed_data<NumT>(),
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            true,
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_spacecurve_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry_out->typed_data<NumT>(),
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            true,
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -179,23 +305,48 @@ ffi::Error matrix_impl_bwd(
     ffi::AnyBuffer data,
     ffi::AnyBuffer cotangent,
     std::optional<ffi::AnyBuffer> carry,
-    ffi::Result<ffi::AnyBuffer> out
+    ffi::Result<ffi::AnyBuffer> out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_vjp_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        cotangent.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        carry ? carry->typed_data<NumT>() : nullptr,
-        samples,
-        dim,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        MatrixBackends::resolve(matrix_backend),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend)
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( VJPParams& p, size_t num_idx, size_t mat_idx, size_t int_idx, Dispatch::KernelOp op ) {
+            return make_vjp_plan_with_gl(p, num_idx, mat_idx, int_idx, op, pool);
+        };
+        detail::run_vjp_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            cotangent.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry ? carry->typed_data<NumT>() : nullptr,
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_vjp_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            cotangent.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry ? carry->typed_data<NumT>() : nullptr,
+            samples,
+            dim,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            MatrixBackends::resolve(matrix_backend),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -212,21 +363,44 @@ ffi::Error spacecurve_impl_bwd(
     ffi::AnyBuffer data,
     ffi::AnyBuffer cotangent,
     std::optional<ffi::AnyBuffer> carry,
-    ffi::Result<ffi::AnyBuffer> out
+    ffi::Result<ffi::AnyBuffer> out,
+    XlaGLThreadPool& pool
 ) {
-    detail::run_spacecurve_vjp_raw_impl<NumT>(
-        n,
-        data.typed_data<NumT>(),
-        cotangent.typed_data<NumT>(),
-        out->typed_data<NumT>(),
-        carry ? carry->typed_data<NumT>() : nullptr,
-        samples,
-        t0,
-        tf,
-        Dispatch::op_from_str(op),
-        IntegratorBackends::resolve(integrator),
-        GLBackends::resolve(gl_backend)
-    );
+    if (use_xla_pool(gl_backend, n, samples)) {
+        auto maker = [&]( VJPParams& p, size_t num_idx, size_t mat_idx, size_t int_idx, Dispatch::KernelOp op ) {
+            return make_vjp_plan_with_gl(p, num_idx, mat_idx, int_idx, op, pool);
+        };
+        detail::run_spacecurve_vjp_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            cotangent.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry ? carry->typed_data<NumT>() : nullptr,
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            size_t{0},
+            api_erased_allocator_t(),
+            maker
+        );
+    } else {
+        detail::run_spacecurve_vjp_raw_impl<NumT>(
+            n,
+            data.typed_data<NumT>(),
+            cotangent.typed_data<NumT>(),
+            out->typed_data<NumT>(),
+            carry ? carry->typed_data<NumT>() : nullptr,
+            samples,
+            t0,
+            tf,
+            Dispatch::op_from_str(op),
+            IntegratorBackends::resolve(integrator),
+            GLBackends::resolve(gl_backend),
+            api_erased_allocator_t()
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -258,7 +432,6 @@ ffi::Error matrix_dispatch(
     ffi::Result<ffi::AnyBuffer> out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != out->element_type()) return ffi::Error::InvalidArgument("input and output dtypes must match");
@@ -279,7 +452,8 @@ ffi::Error matrix_dispatch(
             input_shape.samples,
             input_shape.dim,
             data,
-            out
+            out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());
@@ -302,7 +476,6 @@ ffi::Error matrix_dispatch_fwd(
     ffi::Result<ffi::AnyBuffer> carry_out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != out->element_type()) return ffi::Error::InvalidArgument("input and output dtypes must match");
@@ -326,7 +499,8 @@ ffi::Error matrix_dispatch_fwd(
             input_shape.dim,
             data,
             out,
-            carry_out
+            carry_out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());
@@ -347,7 +521,6 @@ ffi::Error spacecurve_dispatch(
     ffi::Result<ffi::AnyBuffer> out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != out->element_type()) return ffi::Error::InvalidArgument("input and output dtypes must match");
@@ -366,7 +539,8 @@ ffi::Error spacecurve_dispatch(
             gl_backend,
             input_shape.samples,
             data,
-            out
+            out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());
@@ -390,7 +564,6 @@ ffi::Error matrix_dispatch_bwd(
     ffi::Result<ffi::AnyBuffer> out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != cotangent.element_type()) return ffi::Error::InvalidArgument("input and cotangent dtypes must match");
@@ -420,7 +593,8 @@ ffi::Error matrix_dispatch_bwd(
             data,
             cotangent,
             carry,
-            out
+            out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());
@@ -443,7 +617,6 @@ ffi::Error spacecurve_dispatch_bwd(
     ffi::Result<ffi::AnyBuffer> out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != cotangent.element_type()) return ffi::Error::InvalidArgument("input and cotangent dtypes must match");
@@ -471,7 +644,8 @@ ffi::Error spacecurve_dispatch_bwd(
             data,
             cotangent,
             carry,
-            out
+            out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());
@@ -493,7 +667,6 @@ ffi::Error spacecurve_dispatch_fwd(
     ffi::Result<ffi::AnyBuffer> carry_out
 ) {
     XlaGLThreadPool pool(thread_pool);
-    Magnus::detail::ScopedGLThreadPool pool_scope(pool);
 
     try {
         if (data.element_type() != out->element_type()) return ffi::Error::InvalidArgument("input and output dtypes must match");
@@ -515,7 +688,8 @@ ffi::Error spacecurve_dispatch_fwd(
             input_shape.samples,
             data,
             out,
-            carry_out
+            carry_out,
+            pool
         );
     } catch (const std::exception& err) {
         return ffi::Error::InvalidArgument(err.what());

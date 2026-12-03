@@ -15,6 +15,7 @@ namespace Magnus {
         typename Int::matrix_span_t& A,
         double t0, double tf,
         VJPDataT& vjp_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using namespace Magnus;
@@ -42,7 +43,7 @@ namespace Magnus {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         size_t local_buffer_bytes = fwd_workspace_buffer_bytes<Int>(
             worker_count,
             mat_dim,
@@ -60,7 +61,7 @@ namespace Magnus {
         workspaces.emplace_back(mat_dim, sample_len, 1, out.data(), alloc);
         for (size_t i = 1; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, 1, local_buffer_alloc.allocate(mat_size), alloc );
 
-        GLIntegrator::invoke(
+        glintegrator.invoke(
             view.order(),
             [&](size_t q, int ln) noexcept {
                 auto [ w_q, x_q ] = view[q];
@@ -100,6 +101,7 @@ namespace Magnus {
         typename Int::matrix_span_t& A,
         double t0, double tf,
         VJPDataT& vjp_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using namespace Magnus;
@@ -129,7 +131,7 @@ namespace Magnus {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         size_t local_buffer_bytes = fwd_workspace_buffer_bytes<Int>(
             worker_count,
             mat_dim,
@@ -150,7 +152,7 @@ namespace Magnus {
         MatrixViewT first_term = workspaces[0].partial_out[0];
         workspaces[0].integrator.sum(A, first_term, dt);
 
-        GLIntegrator::invoke(
+        glintegrator.invoke(
             view.order(),
             [&](size_t q, int ln) noexcept {
                 auto [ w_q, x_q ] = view[q];
@@ -190,6 +192,7 @@ namespace Magnus {
         typename Int::matrix_span_t& A,
         double t0, double tf,
         VJPDataT& vjp_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using namespace Magnus;
@@ -217,7 +220,7 @@ namespace Magnus {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         size_t local_buffer_bytes = fwd_workspace_buffer_bytes<Int>(
             worker_count,
             mat_dim,
@@ -238,7 +241,7 @@ namespace Magnus {
         MatrixViewT partial_out = workspaces[0].partial_out[0];
         workspaces[0].integrator.sum(A, partial_out, dt);
 
-        GLIntegrator::invoke(
+        glintegrator.invoke(
             view.order(),
             [&](size_t q, int ln) noexcept {
                 auto [ w_q, x_q ] = view[q];

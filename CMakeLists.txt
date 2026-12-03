@@ -25,7 +25,7 @@ set(MAGNUS_MATRIX_BACKENDS "Fixed;Manual;Blas;SpaceCurve" CACHE STRING
     "Matrix backends to compile (Fixed, Fixed2..Fixed8, Manual, Blas, SpaceCurve)")
 set(MAGNUS_INTEGRATORS "Boole;Simpson;Trapezoid;Riemann" CACHE STRING
     "Integrator backends to compile")
-set(MAGNUS_GL_BACKENDS "threadpool;openmp;serial" CACHE STRING
+set(MAGNUS_GL_BACKENDS "openmp;serial" CACHE STRING
     "Gauss-Legendre execution backends to compile")
 set(MAGNUS_KERNEL_OPS "one;many;sum" CACHE STRING
     "Kernel operations to compile")
@@ -57,7 +57,7 @@ magnus_validate_selection(MAGNUS_NUMERIC_TYPES f32 f64 c32 c64)
 magnus_validate_selection(MAGNUS_MATRIX_BACKENDS
     Fixed Fixed2 Fixed3 Fixed4 Fixed5 Fixed6 Fixed7 Fixed8 Manual Blas SpaceCurve)
 magnus_validate_selection(MAGNUS_INTEGRATORS Boole Simpson Trapezoid Riemann)
-magnus_validate_selection(MAGNUS_GL_BACKENDS threadpool openmp serial)
+magnus_validate_selection(MAGNUS_GL_BACKENDS openmp serial)
 magnus_validate_selection(MAGNUS_KERNEL_OPS one many sum)
 
 set(MAGNUS_NUMERIC_BACKEND_TYPE_LIST "")
@@ -117,9 +117,7 @@ string(JOIN ", " MAGNUS_INTEGRATOR_BACKEND_TYPES ${MAGNUS_INTEGRATOR_BACKEND_TYP
 
 set(MAGNUS_GL_BACKEND_TYPE_LIST "")
 foreach(gl_backend IN LISTS MAGNUS_GL_BACKENDS)
-    if(gl_backend STREQUAL "threadpool")
-        list(APPEND MAGNUS_GL_BACKEND_TYPE_LIST "GLThreadPoolBackend")
-    elseif(gl_backend STREQUAL "openmp")
+    if(gl_backend STREQUAL "openmp")
         list(APPEND MAGNUS_GL_BACKEND_TYPE_LIST "GLOpenMPBackend")
     elseif(gl_backend STREQUAL "serial")
         list(APPEND MAGNUS_GL_BACKEND_TYPE_LIST "GLForLoopBackend")

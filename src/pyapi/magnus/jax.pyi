@@ -2,6 +2,8 @@ from typing import Any, Callable, Literal, overload
 
 from ._generated_typing import GLBackendName, IntegratorName, KernelOpName, MatrixBackendName
 
+JaxGLBackendName = GLBackendName | Literal["threadpool"]
+
 def register_ffi_targets() -> None: ...
 
 @overload
@@ -17,7 +19,7 @@ def compute(
     vectorized: bool = True,
     matrix_backend: MatrixBackendName = "Auto",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: Literal[False] = False,
 ) -> Any: ...
 
@@ -34,7 +36,7 @@ def compute(
     vectorized: bool = True,
     matrix_backend: MatrixBackendName = "Auto",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: Literal[True],
 ) -> tuple[Any, Any]: ...
 
@@ -51,7 +53,7 @@ def compute(
     vectorized: bool = True,
     matrix_backend: MatrixBackendName = "Auto",
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool,
 ) -> Any | tuple[Any, Any]: ...
 
@@ -67,7 +69,7 @@ def compute_sc(
     dtype: Any = None,
     vectorized: bool = True,
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: Literal[False] = False,
 ) -> Any: ...
 
@@ -83,7 +85,7 @@ def compute_sc(
     dtype: Any = None,
     vectorized: bool = True,
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: Literal[True],
 ) -> tuple[Any, Any]: ...
 
@@ -99,6 +101,6 @@ def compute_sc(
     dtype: Any = None,
     vectorized: bool = True,
     integrator: IntegratorName = "Auto",
-    gl_backend: GLBackendName = "Auto",
+    gl_backend: JaxGLBackendName = "Auto",
     record_vjp: bool,
 ) -> Any | tuple[Any, Any]: ...

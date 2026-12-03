@@ -275,7 +275,7 @@ def test_dispatch_metadata_is_discoverable():
     assert "Auto" in magnus.integrators()
     assert "serial" in magnus.gl_backends()
     assert "openmp" in magnus.gl_backends()
-    assert "threadpool" in magnus.gl_backends()
+    assert "threadpool" not in magnus.gl_backends()
     assert "Auto" in magnus.gl_backends()
     assert "float" in magnus.numeric_backends()
     assert "double" in magnus.numeric_backends()

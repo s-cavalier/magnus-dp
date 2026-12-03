@@ -17,6 +17,7 @@ namespace Magnus::VJP {
         typename Int::matrix_span_t& A,
         double t0, double tf,
         VJP::Data<typename Int::numeric_t>& vjp_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using namespace Magnus;
@@ -31,7 +32,7 @@ namespace Magnus::VJP {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         using WorkspaceT = FwdPathWorkspace<Int>;
         using AllocatorT = typename Int::allocator_t;
         using WorkspaceAllocatorT = typename std::allocator_traits<AllocatorT>::template rebind_alloc<WorkspaceT>;
@@ -41,7 +42,7 @@ namespace Magnus::VJP {
         );
         for (size_t i = 0; i < worker_count; ++i) workspaces.emplace_back(mat_dim, sample_len, alloc);
 
-        GLIntegrator::invoke(view.order(), [&](size_t q, int ln) noexcept {
+        glintegrator.invoke(view.order(), [&](size_t q, int ln) noexcept {
             auto& ws = workspaces[ln];
             double x_q = view[q].second;
             double shift = x_q - 1;
@@ -69,6 +70,7 @@ namespace Magnus::VJP {
         double t0,
         double tf,
         const VJP::Data<typename Int::numeric_t>* carry_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using NumT = typename Int::numeric_t;
@@ -110,6 +112,7 @@ namespace Magnus::VJP {
                 t0,
                 tf,
                 *fwd_data_tmp,
+                glintegrator,
                 alloc
             );
         }
@@ -119,7 +122,7 @@ namespace Magnus::VJP {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         MemoryBuffer<NumT, AllocatorT> buffer(
             vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
             alloc
@@ -138,7 +141,7 @@ namespace Magnus::VJP {
             workspaces.back().dA.zero();
         }
 
-        GLIntegrator::invoke(view.order(), [&](size_t q, int ln) noexcept {
+        glintegrator.invoke(view.order(), [&](size_t q, int ln) noexcept {
             auto& ws = workspaces[ln];
             auto [w_q, x_q] = view[q];
 
@@ -176,6 +179,7 @@ namespace Magnus::VJP {
         double t0,
         double tf,
         const VJP::Data<typename Int::numeric_t>* carry_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using NumT = typename Int::numeric_t;
@@ -216,6 +220,7 @@ namespace Magnus::VJP {
                 t0,
                 tf,
                 *fwd_data_tmp,
+                glintegrator,
                 alloc
             );
         }
@@ -225,7 +230,7 @@ namespace Magnus::VJP {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         MemoryBuffer<NumT, AllocatorT> buffer(
             vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
             alloc
@@ -244,7 +249,7 @@ namespace Magnus::VJP {
             workspaces.back().dA.zero();
         }
 
-        GLIntegrator::invoke(view.order(), [&](size_t q, int ln) noexcept {
+        glintegrator.invoke(view.order(), [&](size_t q, int ln) noexcept {
             auto& ws = workspaces[ln];
             auto [w_q, x_q] = view[q];
 
@@ -298,6 +303,7 @@ namespace Magnus::VJP {
         double t0,
         double tf,
         const VJP::Data<typename Int::numeric_t>* carry_data,
+        GLIntegrator& glintegrator,
         const typename Int::allocator_t& alloc = typename Int::allocator_t()
     ) {
         using NumT = typename Int::numeric_t;
@@ -336,6 +342,7 @@ namespace Magnus::VJP {
                 t0,
                 tf,
                 *fwd_data_tmp,
+                glintegrator,
                 alloc
             );
         }
@@ -345,7 +352,7 @@ namespace Magnus::VJP {
         auto gl_table = GLTable::get();
         GLTable::DataView view = gl_table->get_order(gl_max_n(n));
 
-        size_t worker_count = GLIntegrator::lane_count(view.order());
+        size_t worker_count = glintegrator.lane_count(view.order());
         MemoryBuffer<NumT, AllocatorT> buffer(
             vjp_workspace_buffer_bytes<Int>(worker_count, dim, samples),
             alloc
@@ -364,7 +371,7 @@ namespace Magnus::VJP {
             workspaces.back().dA.zero();
         }
 
-        GLIntegrator::invoke(view.order(), [&](size_t q, int ln) noexcept {
+        glintegrator.invoke(view.order(), [&](size_t q, int ln) noexcept {
             auto& ws = workspaces[ln];
             auto [w_q, x_q] = view[q];
 

@@ -25,7 +25,7 @@
         "MAGNUS_NUMERIC_TYPES": "f32;f64;c32;c64",
         "MAGNUS_MATRIX_BACKENDS": "Fixed;Manual;Blas;SpaceCurve",
         "MAGNUS_INTEGRATORS": "Boole;Simpson;Trapezoid;Riemann",
-        "MAGNUS_GL_BACKENDS": "threadpool;openmp;serial",
+        "MAGNUS_GL_BACKENDS": "openmp;serial",
         "MAGNUS_KERNEL_OPS": "one;many;sum",
         "MAGNUS_ENABLE_VJP": "ON"
       }
@@ -39,7 +39,7 @@
         "MAGNUS_NUMERIC_TYPES": "f64;c64",
         "MAGNUS_MATRIX_BACKENDS": "Fixed;Manual;Blas;SpaceCurve",
         "MAGNUS_INTEGRATORS": "Boole;Simpson",
-        "MAGNUS_GL_BACKENDS": "threadpool;serial",
+        "MAGNUS_GL_BACKENDS": "serial",
         "MAGNUS_KERNEL_OPS": "one;many;sum",
         "MAGNUS_ENABLE_VJP": "ON"
       }
@@ -53,7 +53,7 @@
         "MAGNUS_NUMERIC_TYPES": "f64",
         "MAGNUS_MATRIX_BACKENDS": "Fixed2",
         "MAGNUS_INTEGRATORS": "Boole",
-        "MAGNUS_GL_BACKENDS": "threadpool;serial",
+        "MAGNUS_GL_BACKENDS": "serial",
         "MAGNUS_KERNEL_OPS": "many",
         "MAGNUS_ENABLE_VJP": "OFF",
         "MAGNUS_ENABLE_JAX_FFI": "OFF",
