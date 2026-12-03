@@ -441,8 +441,6 @@ py::array compute_sc_vjp(
 }
 
 PYBIND11_MODULE(_core, m) {
-    Magnus::initialize_default_gl_table();
-
     m.doc() = "Python bindings for the magnus C++ library";
 
     m.def(

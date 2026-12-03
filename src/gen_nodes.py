@@ -1,14 +1,8 @@
 import argparse
-import struct
 import numpy as np
 from numpy.polynomial.legendre import leggauss
 
-MAGIC = b"LG01"
-
-HEADER_FMT = "<4sIQQQ"
-HEADER_SIZE = struct.calcsize(HEADER_FMT)
-
-def build_bytes(max_n: int):
+def build_data(max_n: int):
     offsets = [0]
     all_nodes = []
     all_weights = []
@@ -28,40 +22,22 @@ def build_bytes(max_n: int):
 
         cursor += n
 
-    offsets_offset = HEADER_SIZE
-    nodes_offset = offsets_offset + 8 * (max_n + 1)
-    weights_offset = nodes_offset + 8 * len(all_nodes)
-
-    return b"".join([
-        struct.pack(
-            HEADER_FMT,
-            MAGIC,
-            max_n,
-            offsets_offset,
-            nodes_offset,
-            weights_offset,
-        ),
-        struct.pack(f"<{len(offsets)}Q", *offsets),
-        struct.pack(f"<{len(all_nodes)}d", *all_nodes),
-        struct.pack(f"<{len(all_weights)}d", *all_weights),
-    ])
+    return offsets, all_nodes, all_weights
 
 
 def build_file(max_n: int, out_path: str):
-    data = build_bytes(max_n)
-
+    offsets, nodes, weights = build_data(max_n)
     with open(out_path, "w") as f:
-        f.write("#include <cstddef>\n\n")
-        f.write("extern \"C\" {\n")
-        f.write("    alignas(8) std::byte _binary_gl_nodes_bin_start[] = {\n")
-
-        for i in range(0, len(data), 12):
-            chunk = data[i:i + 12]
-            values = ", ".join(f"std::byte{{0x{b:02x}}}" for b in chunk)
-            f.write(f"        {values},\n")
-
-        f.write("    };\n")
-        f.write("}\n")
+        f.write('#include "gausslegendre.hpp"\n\n')
+        for name, values, value_type in (("offsets", offsets, "std::size_t"), ("nodes", nodes, "double"), ("weights", weights, "double")):
+            f.write(f"static const {value_type} gl_{name}[] = {{\n")
+            for i in range(0, len(values), 8):
+                chunk = values[i:i + 8]
+                f.write("        " + ", ".join(v.hex() if isinstance(v, float) else str(v) for v in chunk) + ",\n")
+            f.write("};\n\n")
+        f.write('extern "C" const Magnus::detail::GLNodeData _binary_gl_nodes_bin_start = {\n')
+        f.write(f"    {max_n}, gl_offsets, gl_nodes, gl_weights\n")
+        f.write("};\n")
 
 
 def main():

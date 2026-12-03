@@ -3,22 +3,7 @@
 
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
-
-extern "C" std::byte _binary_gl_nodes_bin_start[];
-
-static std::once_flag default_gl_table_once;
-
-void Magnus::initialize_default_gl_table() {
-    std::call_once(default_gl_table_once, [] {
-        try {
-            (void)GLTable::get();
-        } catch (const std::runtime_error&) {
-            GLTable::update(std::make_shared<StaticTable>(_binary_gl_nodes_bin_start));
-        }
-    });
-}
 
 namespace {
 
@@ -31,8 +16,6 @@ std::unique_ptr<Magnus::KernelPlan> dispatch_plan(
     Factory&& factory
 ) {
     using namespace Magnus;
-
-    initialize_default_gl_table();
 
     if ( p.n > 1 ) {
         size_t required_order = gl_max_n(p.n);

@@ -20,6 +20,13 @@ namespace Magnus {
 
     namespace detail {
 
+        struct GLNodeData {
+            uint32_t max_n;
+            const size_t* offsets;
+            const double* nodes;
+            const double* weights;
+        };
+
         class GLThreadPool {
         public:
             virtual ~GLThreadPool() = default;
@@ -90,26 +97,17 @@ namespace Magnus {
         size_t max_order() const;
 
         static std::shared_ptr<const GLTable> get();
-        static void update(std::shared_ptr<const GLTable> new_table);
+        static void update(const std::shared_ptr<const GLTable>& new_table);
 
     };
 
     class StaticTable : public GLTable {
-        struct PyGLTableHeader {
-            char magic[4];
-            uint32_t max_n;
-
-            size_t offsets_offset;
-            size_t nodes_offset;
-            size_t weights_offset;
-        };
-
-        size_t* offsets;
-        double* weights;
-        double* nodes;
+        const size_t* offsets;
+        const double* weights;
+        const double* nodes;
 
     public:
-        StaticTable(std::byte* table);
+        StaticTable(const detail::GLNodeData& table);
 
         DataView get_order(size_t n) const override;
 

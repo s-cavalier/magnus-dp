@@ -17,8 +17,6 @@
 
 namespace Magnus {
 
-    void initialize_default_gl_table();
-
     std::unique_ptr<KernelPlan> make_plan(Params& p, size_t num_idx, size_t mat_idx, size_t int_idx, size_t gl_idx, bool vjp_record, Dispatch::KernelOp op);
     std::unique_ptr<KernelPlan> make_vjp_plan(VJPParams& p, size_t num_idx, size_t mat_idx, size_t int_idx, size_t gl_idx, Dispatch::KernelOp op);
 
